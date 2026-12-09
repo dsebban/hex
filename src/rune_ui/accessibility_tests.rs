@@ -430,33 +430,33 @@ fn airpods_direct_capture_lab_switch_is_off_by_default_and_flips_through_accessi
 }
 
 #[test]
-fn keep_bluetooth_mic_warm_lab_switch_is_off_by_default_and_flips_through_accessibility() {
+fn keep_bluetooth_mic_warm_lab_switch_is_on_by_default_and_flips_through_accessibility() {
     let mut rt = runtime("mac-labs");
-    assert!(!rt.state.settings.labs.keep_bluetooth_mic_warm);
+    assert!(rt.state.settings.labs.keep_bluetooth_mic_warm);
     let row = node(&rt, "lab-keep-bluetooth-mic-warm");
     assert_eq!(row["role"], "switch");
     assert_eq!(name(&row), "Keep Bluetooth microphone warm");
-    assert!(!states(&row).contains(&"checked"));
+    assert!(states(&row).contains(&"checked"));
 
     assert!(rt.accessibility_action("lab-keep-bluetooth-mic-warm", Action::Click, None));
     settle(&mut rt);
-    assert!(rt.state.settings.labs.keep_bluetooth_mic_warm);
-    assert!(states(&node(&rt, "lab-keep-bluetooth-mic-warm")).contains(&"checked"));
+    assert!(!rt.state.settings.labs.keep_bluetooth_mic_warm);
+    assert!(!states(&node(&rt, "lab-keep-bluetooth-mic-warm")).contains(&"checked"));
 }
 
 #[test]
-fn airpods_stereo_lab_switch_is_off_by_default_and_flips_through_accessibility() {
+fn airpods_stereo_lab_switch_is_on_by_default_and_flips_through_accessibility() {
     let mut rt = runtime("mac-labs");
-    assert!(!rt.state.settings.labs.airpods_stereo);
+    assert!(rt.state.settings.labs.airpods_stereo);
     let row = node(&rt, "lab-airpods-stereo");
     assert_eq!(row["role"], "switch");
     assert_eq!(name(&row), "Keep AirPods in stereo");
-    assert!(!states(&row).contains(&"checked"));
+    assert!(states(&row).contains(&"checked"));
 
     assert!(rt.accessibility_action("lab-airpods-stereo", Action::Click, None));
     settle(&mut rt);
-    assert!(rt.state.settings.labs.airpods_stereo);
-    assert!(states(&node(&rt, "lab-airpods-stereo")).contains(&"checked"));
+    assert!(!rt.state.settings.labs.airpods_stereo);
+    assert!(!states(&node(&rt, "lab-airpods-stereo")).contains(&"checked"));
 }
 
 #[test]
