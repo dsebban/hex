@@ -783,7 +783,7 @@ mod tests {
     }
 
     #[test]
-    fn the_keep_bluetooth_mic_warm_lab_is_a_macos_dictation_lab_off_by_default() {
+    fn the_keep_bluetooth_mic_warm_lab_is_a_macos_dictation_lab_on_by_default() {
         let feature = Feature::KeepBluetoothMicWarm;
         assert_eq!(feature.name(), "keep-bluetooth-mic-warm");
         assert_eq!(feature.settings_key(), "labs.keep_bluetooth_mic_warm");
@@ -792,7 +792,7 @@ mod tests {
         assert_eq!(feature.audience(), Audience::Everyone);
         assert_eq!(feature.oses(), &[Os::Macos]);
         assert_eq!(feature.added(), 20261203);
-        assert!(!feature.on(&AppSettings::default()));
+        assert!(feature.on(&AppSettings::default()));
         assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
         assert_eq!(Feature::from_name("keep-bluetooth-mic-warm"), Some(feature));
         assert_eq!(
@@ -802,7 +802,7 @@ mod tests {
     }
 
     #[test]
-    fn the_airpods_stereo_lab_is_a_macos_dictation_lab_off_by_default() {
+    fn the_airpods_stereo_lab_is_a_macos_dictation_lab_on_by_default() {
         let feature = Feature::AirpodsStereo;
         assert_eq!(feature.name(), "airpods-stereo");
         assert_eq!(feature.settings_key(), "labs.airpods_stereo");
@@ -811,7 +811,7 @@ mod tests {
         assert_eq!(feature.audience(), Audience::Everyone);
         assert_eq!(feature.oses(), &[Os::Macos]);
         assert_eq!(feature.added(), 20261204);
-        assert!(!feature.on(&AppSettings::default()));
+        assert!(feature.on(&AppSettings::default()));
         assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
         assert_eq!(Feature::from_name("airpods-stereo"), Some(feature));
         assert_eq!(
