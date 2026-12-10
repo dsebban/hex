@@ -106,6 +106,10 @@ struct InferenceJob {
     /// The clip's 16 kHz mono samples, kept in memory for clipboard paste into
     /// OpenCode Desktop while Labs › Paste dictation audio is on.
     paste_audio: Option<Vec<f32>>,
+    /// The clip, kept only when a GGUF dictation was asked for Hebrew, so
+    /// [`crate::dictation::hebrew_pair`] can run a Latin-only result through
+    /// the English model.
+    pair_clip: Option<Vec<f32>>,
     /// See [`JobTimings::send_gate`].
     send_gate: Option<crate::dictation::yolo_mode::SendGate>,
     /// Labs › Stop phrase: the words its capture ended with, read when the
@@ -527,6 +531,10 @@ impl DictationWorker {
             && crate::paste::audio_fits_wav_cap(samples.len());
         let retain_audio = may_retain_audio && crate::dictation::diagnostics::enabled();
         let copied = (keep_recording || paste_audio || retain_audio).then(|| samples.clone());
+        // Only a GGUF Hebrew dictation can be rescued by the English model.
+        let pair_clip = (language == crate::dictation::hebrew_pair::HEBREW
+            && crate::dictation::hebrew_pair::pairs_with(selection.model))
+        .then(|| samples.clone());
         let prepare_ms = submitted_at.elapsed().as_millis();
         let offline = Box::new(move |model: &mut WarmTranscriber, samples: Vec<f32>| {
             let _busy = DictationInference::begin();
@@ -579,6 +587,7 @@ impl DictationWorker {
             language,
             recording,
             paste_audio,
+            pair_clip,
             send_gate,
             stop_phrase,
         }) {
@@ -950,6 +959,8 @@ fn run_inference_worker(
         let queue_ms = total_started.elapsed().as_millis();
         let inference_started = Instant::now();
         let audio_ms = job.audio_ms;
+        let pair_clip = job.pair_clip.take();
+        let language = job.language;
         let result = job.transcript.wait().map(|transcribed| {
             tracing::info!(
                 source = transcribed.source.label(),
@@ -959,7 +970,32 @@ fn run_inference_worker(
             );
             job.context.transcription_model = transcribed.model;
             job.context.heard_language = transcribed.language;
-            let raw = transcribed.text;
+            let mut raw = transcribed.text;
+            let mut language = language;
+            // Personal fork ([`crate::dictation::hebrew_pair`]): a Hebrew
+            // dictation the Hebrew fine-tune wrote in Latin letters is the
+            // English Nano's job, which keeps the English accuracy the
+            // fine-tune gave up.
+            if job
+                .context
+                .transcription_model
+                .is_some_and(crate::dictation::hebrew_pair::pairs_with)
+                && crate::dictation::hebrew_pair::rescues(&language, &raw)
+                && let Some(clip) = pair_clip
+                && let Some(text) = crate::dictation::vocabulary::for_dictation(|| {
+                    crate::dictation::vocabulary::for_capture(&job.context.screen_terms, || {
+                        crate::dictation::hebrew_pair::transcribe(clip)
+                    })
+                })
+            {
+                tracing::info!(
+                    hebrew_letters = false,
+                    "re-transcribed the dictation with the English model"
+                );
+                job.context.transcription_model = Some(crate::dictation::hebrew_pair::ENGLISH);
+                raw = text;
+                language = "en".into();
+            }
             // Labs › Stop phrase: the words that finished this capture never
             // reach the text, and a capture that was only the phrase reads as
             // empty.
@@ -977,7 +1013,7 @@ fn run_inference_worker(
                 corrected_transcript = corrected,
                 "prepared local transcript"
             );
-            corrected
+            (corrected, language)
         });
         let timings = JobTimings {
             total_started,
@@ -989,7 +1025,7 @@ fn run_inference_worker(
         };
         let target = job.target;
         match result {
-            Ok(text) if target.processes() && !text.trim().is_empty() => {
+            Ok((text, language)) if target.processes() && !text.trim().is_empty() => {
                 if processor_jobs
                     .send(ProcessorJob {
                         ticket: job.ticket,
@@ -999,7 +1035,7 @@ fn run_inference_worker(
                         text,
                         context: job.context,
                         return_to: job.return_to,
-                        language: job.language,
+                        language,
                         timings,
                         recording: job.recording,
                         paste_audio: job.paste_audio,
