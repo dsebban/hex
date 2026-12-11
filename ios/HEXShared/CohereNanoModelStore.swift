@@ -14,6 +14,10 @@ nonisolated enum CohereNanoModelStore {
         let asset: String
         let bytes: Int64
         let sha256: String
+        /// Vocabulary and width written by the exporter; the bundle's `metadata.json` is the
+        /// runtime source of truth, and these values validate a freshly unpacked archive.
+        let vocabSize: Int
+        let embedDim: Int
 
         var downloadURL: URL {
             #if DEBUG
@@ -33,14 +37,14 @@ nonisolated enum CohereNanoModelStore {
         tag: "ios-cohere-nano-v1",
         asset: "CohereTranscribe2Nano-v1-int8.zip",
         bytes: 417_967_250,
-        sha256: "4bfe3d3d008bb4637cd9124ebf4f4c1548b7bc7c7a83ed23cf5c557ac170ca76"
+        sha256: "4bfe3d3d008bb4637cd9124ebf4f4c1548b7bc7c7a83ed23cf5c557ac170ca76",
+        vocabSize: 16_384,
+        embedDim: 1024
     )
 
     static let folderName = "cohere-nano-v1"
     static let encoderPackageName = "CohereNanoEncoder.mlpackage"
     static let decoderPackageName = "CohereNanoDecoder.mlpackage"
-    static let embedTokensName = "embed_tokens_16384x1024_i8.bin"
-    static let embedScalesName = "embed_scales_16384_f16.bin"
     static let ropeCosName = "dec_rope_cos_256x128_f16.bin"
     static let ropeSinName = "dec_rope_sin_256x128_f16.bin"
     static let melFiltersName = "mel_filters_128x257_f32.bin"
@@ -50,25 +54,54 @@ nonisolated enum CohereNanoModelStore {
     /// Written last, holding `release.sha256`, so neither app nor keyboard loads a partial folder.
     static let completeMarker = ".complete"
 
-    static let sidecarFiles = [
-        embedTokensName,
-        embedScalesName,
-        ropeCosName,
-        ropeSinName,
-        melFiltersName,
-    ]
+    /// Exported sidecar names carry the vocabulary and width, e.g.
+    /// `embed_tokens_17884x1024_i8.bin` and `embed_scales_17884_f16.bin`.
+    static func embedTokensName(vocabSize: Int, embedDim: Int) -> String {
+        "embed_tokens_\(vocabSize)x\(embedDim)_i8.bin"
+    }
 
-    static let requiredFiles = sidecarFiles + [
-        tokenizerName,
-        metadataName,
-        licensesName,
-    ]
+    static func embedScalesName(vocabSize: Int) -> String {
+        "embed_scales_\(vocabSize)_f16.bin"
+    }
+
+    static func sidecarFiles(vocabSize: Int, embedDim: Int) -> [String] {
+        [
+            embedTokensName(vocabSize: vocabSize, embedDim: embedDim),
+            embedScalesName(vocabSize: vocabSize),
+            ropeCosName,
+            ropeSinName,
+            melFiltersName,
+        ]
+    }
+
+    static func requiredFiles(vocabSize: Int, embedDim: Int) -> [String] {
+        sidecarFiles(vocabSize: vocabSize, embedDim: embedDim) + [
+            tokenizerName,
+            metadataName,
+            licensesName,
+        ]
+    }
 
     /// Exact top-level entries permitted in the release zip.
-    static let archiveEntries = [
-        encoderPackageName,
-        decoderPackageName,
-    ] + requiredFiles
+    static func archiveEntries(vocabSize: Int, embedDim: Int) -> [String] {
+        [
+            encoderPackageName,
+            decoderPackageName,
+        ] + requiredFiles(vocabSize: vocabSize, embedDim: embedDim)
+    }
+
+    /// Vocabulary and embedding width read from the bundle's `metadata.json`.
+    struct BundleMetadata: Decodable, Equatable, Sendable {
+        let vocabSize: Int
+        let embedDim: Int
+    }
+
+    static func metadata(in directory: URL, fm: FileManager = .default) -> BundleMetadata? {
+        guard let data = try? Data(contentsOf: directory.appendingPathComponent(metadataName)) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(BundleMetadata.self, from: data)
+    }
 
     /// Override folder for local testing (`HEX_COHERE_NANO_DIR`), bypassing the App Group.
     static var overrideDirectory: URL? {
@@ -107,6 +140,8 @@ nonisolated enum CohereNanoModelStore {
         let tokenizer: URL
         let metadata: URL
         let licenses: URL
+        let vocabSize: Int
+        let embedDim: Int
     }
 
     /// Returns the installed bundle when both compiled `.mlmodelc` directories, all 5 `.bin`
@@ -141,21 +176,32 @@ nonisolated enum CohereNanoModelStore {
             fm: fm
         )
         guard let encoder, let decoder else { return nil }
-        for name in requiredFiles {
+        // `metadata.json` names the vocabulary-sized sidecars, so read it before validating them.
+        guard let bundle = metadata(in: directory, fm: fm), bundle.vocabSize > 0, bundle.embedDim > 0 else {
+            return nil
+        }
+        if requiresMarker, bundle.vocabSize != release.vocabSize || bundle.embedDim != release.embedDim {
+            return nil
+        }
+        let embedTokens = embedTokensName(vocabSize: bundle.vocabSize, embedDim: bundle.embedDim)
+        let embedScales = embedScalesName(vocabSize: bundle.vocabSize)
+        for name in requiredFiles(vocabSize: bundle.vocabSize, embedDim: bundle.embedDim) {
             guard isRegularFile(directory.appendingPathComponent(name), fm) else { return nil }
         }
         return Installed(
             directory: directory,
             encoder: encoder,
             decoder: decoder,
-            embedTokens: directory.appendingPathComponent(embedTokensName),
-            embedScales: directory.appendingPathComponent(embedScalesName),
+            embedTokens: directory.appendingPathComponent(embedTokens),
+            embedScales: directory.appendingPathComponent(embedScales),
             ropeCos: directory.appendingPathComponent(ropeCosName),
             ropeSin: directory.appendingPathComponent(ropeSinName),
             melFilters: directory.appendingPathComponent(melFiltersName),
             tokenizer: directory.appendingPathComponent(tokenizerName),
             metadata: directory.appendingPathComponent(metadataName),
-            licenses: directory.appendingPathComponent(licensesName)
+            licenses: directory.appendingPathComponent(licensesName),
+            vocabSize: bundle.vocabSize,
+            embedDim: bundle.embedDim
         )
     }
 

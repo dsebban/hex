@@ -73,13 +73,22 @@ nonisolated enum CohereNanoInstaller {
             try CleanupV3Archive.unpack(
                 archive: partial,
                 destination: staging,
-                roots: CohereNanoModelStore.archiveEntries,
+                roots: CohereNanoModelStore.archiveEntries(
+                    vocabSize: release.vocabSize,
+                    embedDim: release.embedDim
+                ),
                 limits: archiveLimits
             )
             let encPkg = staging.appendingPathComponent(CohereNanoModelStore.encoderPackageName, isDirectory: true)
             let decPkg = staging.appendingPathComponent(CohereNanoModelStore.decoderPackageName, isDirectory: true)
-            guard isDirectory(encPkg, fm), isDirectory(decPkg, fm),
-                  CohereNanoModelStore.requiredFiles.allSatisfy({
+            guard let bundle = CohereNanoModelStore.metadata(in: staging, fm: fm),
+                  bundle.vocabSize == release.vocabSize,
+                  bundle.embedDim == release.embedDim,
+                  isDirectory(encPkg, fm), isDirectory(decPkg, fm),
+                  CohereNanoModelStore.requiredFiles(
+                      vocabSize: bundle.vocabSize,
+                      embedDim: bundle.embedDim
+                  ).allSatisfy({
                       fm.fileExists(atPath: staging.appendingPathComponent($0).path)
                   }) else {
                 throw InstallError.invalidBundle

@@ -37,8 +37,6 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
     static let tMel = 3504
     static let tEnc = 438
     static let melBins = 128
-    static let vocabSize = 16_384
-    static let embedDim = 1024
     static let decoderLayers = 4
     static let kvHeads = 4
     static let crossHeads = 8
@@ -59,16 +57,22 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
     private let ropeSinData: Data
     private let melFiltersTransposed: [Float]
     private let tokenizer: CohereNanoTokenizer
+    private let vocabSize: Int
+    private let embedDim: Int
 
     init(installed: CohereNanoModelStore.Installed) throws {
         try Task.checkCancellation()
+        let vocabSize = installed.vocabSize
+        let embedDim = installed.embedDim
+        self.vocabSize = vocabSize
+        self.embedDim = embedDim
         embedTokensData = try Self.mapFile(
             installed.embedTokens,
-            expectedBytes: Self.vocabSize * Self.embedDim
+            expectedBytes: vocabSize * embedDim
         )
         embedScalesData = try Self.mapFile(
             installed.embedScales,
-            expectedBytes: Self.vocabSize * MemoryLayout<Float16>.size
+            expectedBytes: vocabSize * MemoryLayout<Float16>.size
         )
         ropeCosData = try Self.mapFile(
             installed.ropeCos,
@@ -79,7 +83,7 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
             expectedBytes: Self.maxDecodeTokens * Self.headDim * MemoryLayout<Float16>.size
         )
         melFiltersTransposed = try CohereNanoFrontend.loadTransposedMelFilters(from: installed.melFilters)
-        tokenizer = try CohereNanoTokenizer(contentsOf: installed.tokenizer, expectedVocabSize: Self.vocabSize)
+        tokenizer = try CohereNanoTokenizer(contentsOf: installed.tokenizer, expectedVocabSize: vocabSize)
 
         try Task.checkCancellation()
         let config = MLModelConfiguration()
@@ -91,7 +95,7 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
         decoder = try MLModel(contentsOf: installed.decoder, configuration: config)
 
         guard Self.matchesShape(encoder, input: "mel", expected: [1, Self.tMel, Self.melBins]),
-              Self.matchesShape(decoder, input: "token_embed", expected: [1, 1, Self.embedDim]),
+              Self.matchesShape(decoder, input: "token_embed", expected: [1, 1, embedDim]),
               Self.matchesShape(decoder, input: "cross_k", expected: [Self.decoderLayers, Self.crossHeads, Self.tEnc, Self.headDim]) else {
             throw CohereNanoRuntimeError.invalidModelShape
         }
@@ -196,12 +200,12 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
         memset(skPtr, 0, cacheCount * MemoryLayout<Float16>.size)
         memset(svPtr, 0, cacheCount * MemoryLayout<Float16>.size)
 
-        let tokEmbArr = try MLMultiArray(shape: [1, 1, NSNumber(value: Self.embedDim)], dataType: .float16)
+        let tokEmbArr = try MLMultiArray(shape: [1, 1, NSNumber(value: embedDim)], dataType: .float16)
         let cosArr = try MLMultiArray(shape: [1, 1, 1, NSNumber(value: Self.headDim)], dataType: .float16)
         let sinArr = try MLMultiArray(shape: [1, 1, 1, NSNumber(value: Self.headDim)], dataType: .float16)
         let sbArr = try MLMultiArray(shape: [1, 1, 1, NSNumber(value: Self.maxDecodeTokens + 1)], dataType: .float16)
 
-        let tokEmbPtr = tokEmbArr.dataPointer.bindMemory(to: Float16.self, capacity: Self.embedDim)
+        let tokEmbPtr = tokEmbArr.dataPointer.bindMemory(to: Float16.self, capacity: embedDim)
         let cosPtr = cosArr.dataPointer.bindMemory(to: Float16.self, capacity: Self.headDim)
         let sinPtr = sinArr.dataPointer.bindMemory(to: Float16.self, capacity: Self.headDim)
         let sbPtr = sbArr.dataPointer.bindMemory(to: Float16.self, capacity: Self.maxDecodeTokens + 1)
@@ -219,7 +223,7 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
         ])
 
         func runStep(tokenID: Int, step: Int) throws -> MLMultiArray {
-            guard tokenID >= 0 && tokenID < Self.vocabSize else {
+            guard tokenID >= 0 && tokenID < vocabSize else {
                 throw CohereNanoRuntimeError.nonFiniteLogits
             }
             fillTokenEmbedding(tokenID: tokenID, into: tokEmbPtr)
@@ -285,9 +289,9 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
         }
         embedTokensData.withUnsafeBytes { raw in
             let row = raw.baseAddress!
-                .advanced(by: tokenID * Self.embedDim)
+                .advanced(by: tokenID * embedDim)
                 .assumingMemoryBound(to: Int8.self)
-            for j in 0..<Self.embedDim {
+            for j in 0..<embedDim {
                 dest[j] = Float16(Float(row[j]) * scale)
             }
         }

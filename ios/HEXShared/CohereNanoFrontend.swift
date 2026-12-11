@@ -270,7 +270,7 @@ nonisolated struct CohereNanoTokenizer: Sendable {
     private let byteFallback: [UInt8?]
     private let specialIDs: Set<Int>
 
-    init(contentsOf url: URL, expectedVocabSize: Int = 16_384) throws {
+    init(contentsOf url: URL, expectedVocabSize: Int) throws {
         let data = try Data(contentsOf: url)
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let model = root["model"] as? [String: Any],
