@@ -208,6 +208,7 @@ pub(super) fn run_event_tap(
     super::secure_input::attach(&sink);
     let mut context = Box::new(EventTapContext {
         sink,
+        keyboard_away: universal_control::keyboard_away,
         activity,
         policy,
         key_tap: AtomicPtr::new(ptr::null_mut()),
@@ -443,6 +444,7 @@ impl TapSet {
     pub(super) fn check(&mut self) {
         // SAFETY: `context` outlives this set (see `run_event_tap`).
         let context = unsafe { &*self.context };
+        context.forwarding_keyboard();
         let mut interrupted = false;
         let filter_mouse = filters_mouse(crate::app_settings::runtime_hotkeys());
         let remask = filter_mouse != self.filter_mouse;

@@ -877,6 +877,14 @@ pub fn listen(
             if hotkey_capture_suspended {
                 continue;
             }
+            // Paste and Annotate also lost their releases. Only dictation
+            // distinguishes a handoff from a tap disabled by the system.
+            let input_event = match input_event {
+                crate::suppression::InputEvent::KeyboardAway => {
+                    crate::suppression::InputEvent::TapDisabled
+                }
+                other => other,
+            };
             #[cfg(hex_capture)]
             if let Some(picker) = paste_lab.picker()
                 && let Err(error) = picker.edge(input_event, capture_at, &dictation_worker)
@@ -924,7 +932,7 @@ pub fn listen(
             // An Annotate capture never takes the dictation shortcut: it
             // dictates as usual while the capture records, the capture's own
             // narration hearing the same microphone timeline.
-            for (shortcut, action) in hotkeys.process(input_event, capture_at) {
+            for (shortcut, action) in hotkeys.process(observed.event, capture_at) {
                 let (raw, print) = hotkeys.resolve_action(shortcut, action);
                 // Only a physical edge from the owner of a shortcut recording.
                 // Control requests also use CancelShortcut, but never come here.
