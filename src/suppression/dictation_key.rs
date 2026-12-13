@@ -168,7 +168,7 @@ pub(super) unsafe extern "C" fn dictation_key_callback(
     // SAFETY: CoreGraphics supplied a valid keyboard event.
     let code = unsafe { CGEventGetIntegerValueField(event, KEYBOARD_EVENT_KEYCODE) as u16 };
     // The tap watches every key, but only this one is ever its business.
-    if code != crate::app_settings::MICROPHONE_KEY_CODE {
+    if code != crate::app_settings::MICROPHONE_KEY_CODE || context.forwarding_keyboard() {
         return event;
     }
     // SAFETY: CoreGraphics supplied a valid event.

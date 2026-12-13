@@ -21,6 +21,7 @@ mod hotkey;
 pub(crate) mod physical_keys;
 pub(crate) mod secure_input;
 mod tap;
+mod universal_control;
 pub use hotkey::{DictationHotkey, HotkeyAction};
 use tap::*;
 
@@ -175,6 +176,7 @@ pub enum InputEvent {
         timing: HidTiming,
     },
     MouseDown,
+    KeyboardAway,
     TapDisabled,
 }
 
@@ -515,6 +517,8 @@ struct InputSink {
     sender: Mutex<Sender<ObservedInputEvent>>,
     pending: PendingInputEvents,
     next_sequence: AtomicU64,
+    away: Mutex<bool>,
+    reset_tap: AtomicBool,
 }
 
 impl InputSink {
@@ -523,6 +527,8 @@ impl InputSink {
             sender: Mutex::new(sender),
             pending,
             next_sequence: AtomicU64::new(0),
+            away: Mutex::new(false),
+            reset_tap: AtomicBool::new(false),
         }
     }
 
@@ -550,6 +556,7 @@ impl InputSink {
 
 struct EventTapContext {
     sink: Arc<InputSink>,
+    keyboard_away: fn() -> bool,
     activity: InputActivity,
     policy: Arc<Mutex<TapPolicy>>,
     key_tap: AtomicPtr<c_void>,
@@ -584,6 +591,7 @@ unsafe extern "C" fn physical_event_callback(
     if event.is_null()
         || event_type != EVENT_KEY_DOWN
         || crate::app_settings::shortcuts_suspended()
+        || context.forwarding_keyboard()
         // SAFETY: CoreGraphics supplied a valid event to this callback.
         || unsafe { CGEventGetIntegerValueField(event, EVENT_SOURCE_USER_DATA) }
             == crate::keyboard::SYNTHETIC_EVENT_MARKER
@@ -708,6 +716,13 @@ unsafe extern "C" fn event_callback(
         } else {
             event
         };
+    }
+    if matches!(
+        event_type,
+        EVENT_FLAGS_CHANGED | EVENT_KEY_DOWN | EVENT_KEY_UP
+    ) && context.forwarding_keyboard()
+    {
+        return event;
     }
     // Labs › Middle mouse dictation: the gesture only watches the middle
     // button, whose press, drag, and release still reach the app below. A
