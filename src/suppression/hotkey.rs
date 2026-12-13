@@ -701,6 +701,14 @@ impl DictationHotkey {
 
     // Suspended shortcut matching must still observe releases of previously held keys.
     pub fn track_key_state(&mut self, event: InputEvent, at: CaptureInstant) -> Option<bool> {
+        if matches!(event, InputEvent::KeyboardAway) {
+            self.held.clear();
+            self.physical_key_downs.clear();
+            self.modifier_history = ModifierHistory::reset(at);
+            self.function_modifier = (at, None);
+            self.chord_break_at = None;
+            return None;
+        }
         if let InputEvent::Key { code, .. } | InputEvent::PhysicalKeyDown { code, .. } = event
             && is_own_globe_key(code, self.binding)
         {
@@ -767,6 +775,7 @@ impl DictationHotkey {
             InputEvent::Flags(_)
             | InputEvent::PhysicalKeyDown { .. }
             | InputEvent::MouseDown
+            | InputEvent::KeyboardAway
             | InputEvent::TapDisabled => false,
         })
     }
@@ -839,7 +848,7 @@ impl DictationHotkey {
             InputEvent::Flags(flags) | InputEvent::Key { flags, .. } => {
                 !self.binding.required_modifiers_down(flags)
             }
-            InputEvent::TapDisabled => true,
+            InputEvent::KeyboardAway | InputEvent::TapDisabled => true,
             InputEvent::PhysicalKeyDown { .. } | InputEvent::MouseDown => false,
         };
         match action {
@@ -892,6 +901,18 @@ impl DictationHotkey {
 
     fn process_event(&mut self, event: InputEvent, now: CaptureInstant) -> Option<HotkeyAction> {
         self.stale_keys_neutral_since = None;
+        if matches!(event, InputEvent::KeyboardAway) {
+            // A held trigger may never get its release. End it without
+            // turning a short press into a lock. Hands-free (including CLI)
+            // has no release to lose and remains controllable on return.
+            self.track_key_state(event, now);
+            if self.is_locked() {
+                return None;
+            }
+            let held = self.is_holding();
+            self.state = State::IDLE;
+            return held.then_some(HotkeyAction::Finish);
+        }
         if matches!(event, InputEvent::TapDisabled) {
             let was_recording = self.is_recording();
             let now = CaptureInstant::now();
@@ -1040,6 +1061,7 @@ impl DictationHotkey {
             InputEvent::Flags(flags) | InputEvent::Key { flags, .. } => Some(flags),
             InputEvent::PhysicalKeyDown { .. }
             | InputEvent::MouseDown
+            | InputEvent::KeyboardAway
             | InputEvent::TapDisabled => None,
         };
         let trigger_down = flags.is_some_and(|flags| {
@@ -1282,6 +1304,7 @@ impl DictationHotkey {
             }
             InputEvent::PhysicalKeyDown { .. }
             | InputEvent::MouseDown
+            | InputEvent::KeyboardAway
             | InputEvent::TapDisabled => false,
         }
     }

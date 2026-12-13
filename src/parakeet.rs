@@ -1050,7 +1050,7 @@ fn run_inference_worker(
                 let bundle_name = job.context.bundle_name;
                 let recording = job.recording;
                 let paste_audio = job.paste_audio;
-                let result = result.map(|text| CompletedTranscript {
+                let result = result.map(|(text, _language)| CompletedTranscript {
                     raw: text.clone(),
                     text,
                     nothing: false,
