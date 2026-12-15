@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-/// Settings › Labs › 14-language speech model transcriber inside `HEXMobile`.
+/// Settings › Labs › Hebrew speech model transcriber inside `HEXMobile`.
 /// Mirrors `ParakeetUltraTranscriber`, backed by the pure-Swift Core ML `CohereNanoRuntime`
 /// running strictly on `.cpuAndNeuralEngine` from the shared App Group folder.
 actor CohereNanoTranscriber: LocalTranscribing {
@@ -14,20 +14,20 @@ actor CohereNanoTranscriber: LocalTranscribing {
         var errorDescription: String? {
             switch self {
             case .notPrepared:
-                String(localized: "The 14-language speech model isn't ready.")
+                String(localized: "The Hebrew speech model isn't ready.")
             case .emptyTranscript:
                 String(localized: "No speech heard.")
             case .notEnoughMemory:
-                String(localized: "Not enough memory for the 14-language speech model.")
+                String(localized: "Not enough memory for the Hebrew speech model.")
             case .notDownloaded:
-                String(localized: "The 14-language speech model isn't downloaded yet.")
+                String(localized: "The Hebrew speech model isn't downloaded yet.")
             }
         }
     }
 
     static let name = DictationEngine.cohereNano.displayName
     nonisolated static var setAsideMessage: String {
-        String(localized: "Hex closed while getting the 14-language speech model ready, likely short of memory.")
+        String(localized: "Hex closed while getting the Hebrew speech model ready, likely short of memory.")
     }
     static let loadGuardModel = "cohereNano"
     static let compileRecordKey = "cohereNano.compiledForSystem"

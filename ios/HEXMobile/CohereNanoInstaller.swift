@@ -1,7 +1,7 @@
 import CoreML
 import Foundation
 
-/// Downloads, verifies, unpacks, and compiles Settings › Labs › 14-language speech model in
+/// Downloads, verifies, unpacks, and compiles Settings › Labs › Hebrew speech model in
 /// `HEXMobile` only (`HEXKeyboard` never performs network requests or compiles `.mlpackage`
 /// bundles). The pinned zip downloads to a resumable `.partial`, is verified by exact byte size
 /// and streaming SHA-256 before unpacking, compiles both `.mlpackage` bundles to `.mlmodelc`,
@@ -184,6 +184,11 @@ nonisolated enum CohereNanoInstaller {
             try? fm.removeItem(at: url)
         }
         return freed
+    }
+
+    /// The release asset ships inside the app, so installing needs no network.
+    static var isBundled: Bool {
+        Bundle.main.url(forResource: CohereNanoModelStore.release.asset, withExtension: nil) != nil
     }
 
     static func fetchArchive(

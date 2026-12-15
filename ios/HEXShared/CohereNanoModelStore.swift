@@ -3,7 +3,7 @@ import Foundation
 import os
 #endif
 
-/// Settings › Labs › 14-language speech model store: one pinned release asset holding pre-quantized
+/// Settings › Labs › Hebrew speech model store: one pinned release asset holding pre-quantized
 /// 35 s `int8_pc` Core ML encoder and external-embedding decoder bundles (100% Neural Engine,
 /// Apache-2.0, 14 languages + auto-LID). Downloaded and compiled in `HEXMobile` only
 /// (`CohereNanoDownload`); `HEXKeyboard` loads what is in the App Group without making network
@@ -217,10 +217,11 @@ nonisolated enum CohereNanoModelStore {
     }
 }
 
-/// Settings › Labs › 14-language speech model preferences in the shared App Group so both
+/// Settings › Labs › Hebrew speech model preferences in the shared App Group so both
 /// `HEXMobile` and `HEXKeyboard` read them. **OFF by default.**
 nonisolated struct CohereNanoSettings {
-    static let enabledKey = "experiments.cohereNano"
+    // A new key so this build starts on even where the stock Labs switch was left off.
+    static let enabledKey = "experiments.cohereNano.hexHebrew"
     static let keyboardStateKey = "experiments.cohereNano.keyboardState"
     static let keyboardStateAtKey = "experiments.cohereNano.keyboardStateAt"
     static let keyboardNoteKey = "experiments.cohereNano.keyboardNote"
@@ -264,9 +265,9 @@ nonisolated struct CohereNanoSettings {
         self.defaults = defaults
     }
 
-    /// Opt-in Labs switch — always `false` until turned on by the user.
+    /// Hex Hebrew: on unless the user turns it off.
     var isEnabled: Bool {
-        get { defaults?.bool(forKey: Self.enabledKey) ?? false }
+        get { defaults.map { $0.object(forKey: Self.enabledKey) as? Bool ?? true } ?? false }
         nonmutating set { defaults?.set(newValue, forKey: Self.enabledKey) }
     }
 
@@ -322,8 +323,9 @@ nonisolated struct CohereNanoSettings {
         preferred: [String] = Locale.preferredLanguages
     ) -> (identifier: String, tokenID: Int32)? {
         if let picked = settings.dictationLanguage {
-            guard let tokenID = tokenID(for: picked) else { return nil }
-            return (picked, tokenID)
+            guard tokenID(for: picked) != nil else { return nil }
+            // Hex Hebrew always auto-detects, so Hebrew and English switch mid-dictation.
+            return (picked, autoLanguageTokenID)
         }
         let effective = settings.effectiveDictationLanguage ?? preferred.first ?? "en-US"
         return (effective, autoLanguageTokenID)

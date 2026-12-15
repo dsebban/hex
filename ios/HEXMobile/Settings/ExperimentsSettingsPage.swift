@@ -162,8 +162,8 @@ struct ExperimentsSettingsPage: View {
             SettingsDivider()
 
             SettingsToggleRow(
-                title: String(localized: "14-language speech model"),
-                detail: String(localized: "On-device speech model for 14 languages including Arabic, Chinese, Japanese, Korean, Vietnamese, and Greek, with automatic language detection (~418 MB on Wi-Fi)."),
+                title: String(localized: "Hebrew + English model (Hex Nano)"),
+                detail: String(localized: "Hex's Hebrew-trained model, built into the app. It hears whether you speak Hebrew or English and switches by itself. On by default."),
                 isOn: toggleBinding(
                     { CohereNanoSettings().isEnabled },
                     { enabled in

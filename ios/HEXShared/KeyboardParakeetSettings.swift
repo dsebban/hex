@@ -56,7 +56,8 @@ nonisolated struct KeyboardParakeetSettings {
     }
 
     var isEnabled: Bool {
-        get { defaults?.object(forKey: Self.enabledKey) as? Bool ?? true }
+        // Off by default while the Hebrew model dictates, so the keyboard doesn't fetch English Parakeet.
+        get { defaults?.object(forKey: Self.enabledKey) as? Bool ?? !CohereNanoSettings(defaults: defaults).isEnabled }
         nonmutating set { defaults?.set(newValue, forKey: Self.enabledKey) }
     }
 

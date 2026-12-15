@@ -11,7 +11,7 @@ extension DictationController {
     /// ended Hex gets another try. English: the download stops (deleted unless complete, so a
     /// switch back needs none), and Hex prepares the engine it picks without it if Ultra was
     /// the one dictating (now, or once the dictation in flight is done).
-    /// Settings › Labs › 14-language speech model toggled, retried, or removed. Keeps the user's
+    /// Settings › Labs › Hebrew speech model toggled, retried, or removed. Keeps the user's
     /// current engine dictating while downloading or compiling; unloads cleanly when turned off or
     /// removed while active.
     func cohereNanoChanged() {
@@ -256,7 +256,7 @@ extension DictationController {
         guard phase != .preparingModel else { return }
         modelPrepGeneration &+= 1
         let prepGen = modelPrepGeneration
-        let backgroundTime = BackgroundTime("Prepare the 14-language speech model")
+        let backgroundTime = BackgroundTime("Prepare the Hebrew speech model")
         Task {
             defer { backgroundTime.end() }
             let candidate = CohereNanoTranscriber(language: language, tokenID: tokenID)
