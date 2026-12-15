@@ -192,6 +192,14 @@ nonisolated enum CohereNanoInstaller {
         session: URLSession = .shared,
         progress: @escaping @Sendable (Int64, Int64) -> Void = { _, _ in }
     ) async throws {
+        // A build that ships the release asset inside the app installs it offline and privately.
+        if let bundled = Bundle.main.url(forResource: release.asset, withExtension: nil) {
+            let fm = FileManager.default
+            try? fm.removeItem(at: partial)
+            try fm.copyItem(at: bundled, to: partial)
+            progress(release.bytes, release.bytes)
+            return
+        }
         let offset = CleanupV3ModelStore.fileSize(of: partial) ?? 0
         guard offset < release.bytes else {
             progress(release.bytes, release.bytes)

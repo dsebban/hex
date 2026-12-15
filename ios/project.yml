@@ -1,7 +1,7 @@
 name: HEXMobile
 options:
   minimumXcodeGenVersion: 2.46.0
-  bundleIdPrefix: anomaly.hex
+  bundleIdPrefix: dev.dsebban.hex
   deploymentTarget:
     iOS: "18.0"
   xcodeVersion: "2660"
@@ -14,7 +14,7 @@ packages:
     traits: []
 settings:
   base:
-    DEVELOPMENT_TEAM: 5NZ4Q7NXJ4
+    DEVELOPMENT_TEAM: 8U5K93VC74
     SWIFT_VERSION: 6.0
     # The compiler finds the interface's strings for the String Catalogs (Localizable.xcstrings).
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -100,7 +100,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         OTHER_LDFLAGS: $(inherited) -weak_framework FoundationModels
         OTHER_SWIFT_FLAGS: $(inherited) -Xfrontend -disable-autolink-framework -Xfrontend FoundationModels
-        PRODUCT_BUNDLE_IDENTIFIER: anomaly.hex.mobile
+        PRODUCT_BUNDLE_IDENTIFIER: dev.dsebban.hex.mobile
         PRODUCT_NAME: HEX
     postBuildScripts:
       - name: Audit public privacy boundary
@@ -151,7 +151,7 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         MARKETING_VERSION: 9.0.0
         TARGETED_DEVICE_FAMILY: "1"
-        PRODUCT_BUNDLE_IDENTIFIER: anomaly.hex.mobile.keyboard
+        PRODUCT_BUNDLE_IDENTIFIER: dev.dsebban.hex.mobile.keyboard
         PRODUCT_NAME: HEXKeyboard
         SKIP_INSTALL: YES
   HEXWidgets:
@@ -177,7 +177,7 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         MARKETING_VERSION: 9.0.0
         TARGETED_DEVICE_FAMILY: "1"
-        PRODUCT_BUNDLE_IDENTIFIER: anomaly.hex.mobile.widgets
+        PRODUCT_BUNDLE_IDENTIFIER: dev.dsebban.hex.mobile.widgets
         PRODUCT_NAME: HEXWidgets
         SKIP_INSTALL: YES
   HEXMobileTests:
@@ -202,7 +202,7 @@ targets:
         BUNDLE_LOADER: $(TEST_HOST)
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: anomaly.hex.mobile.tests
+        PRODUCT_BUNDLE_IDENTIFIER: dev.dsebban.hex.mobile.tests
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/HEX.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/HEX
   # Internal-only host. Neither public target includes HEXResearch sources or its flag.
   HEXMobileResearch:
@@ -285,7 +285,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         OTHER_LDFLAGS: $(inherited) -weak_framework FoundationModels
         OTHER_SWIFT_FLAGS: $(inherited) -Xfrontend -disable-autolink-framework -Xfrontend FoundationModels
-        PRODUCT_BUNDLE_IDENTIFIER: anomaly.hex.mobile.research
+        PRODUCT_BUNDLE_IDENTIFIER: dev.dsebban.hex.mobile.research
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) HEX_RESEARCH
         PRODUCT_NAME: HEXResearch
         SWIFT_EMIT_LOC_STRINGS: NO
@@ -333,7 +333,7 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         MARKETING_VERSION: 9.0.0
         TARGETED_DEVICE_FAMILY: "1"
-        PRODUCT_BUNDLE_IDENTIFIER: anomaly.hex.mobile.research.keyboard
+        PRODUCT_BUNDLE_IDENTIFIER: dev.dsebban.hex.mobile.research.keyboard
         PRODUCT_NAME: HEXKeyboardResearch
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) HEX_RESEARCH
         SWIFT_EMIT_LOC_STRINGS: NO
@@ -350,7 +350,7 @@ targets:
         BUNDLE_LOADER: $(TEST_HOST)
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: anomaly.hex.mobile.research.tests
+        PRODUCT_BUNDLE_IDENTIFIER: dev.dsebban.hex.mobile.research.tests
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) HEX_RESEARCH
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/HEXResearch.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/HEXResearch
   HEXResearchUITests:
@@ -364,6 +364,6 @@ targets:
       base:
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: anomaly.hex.mobile.research.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: dev.dsebban.hex.mobile.research.uitests
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) HEX_RESEARCH
         TEST_TARGET_NAME: HEXMobileResearch

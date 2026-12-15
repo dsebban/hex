@@ -36,11 +36,13 @@ nonisolated enum CohereNanoModelStore {
         sha256: "4bfe3d3d008bb4637cd9124ebf4f4c1548b7bc7c7a83ed23cf5c557ac170ca76"
     )
 
-    static let folderName = "cohere-nano-v1"
+    static let folderName = "cohere-nano-hexv4"
     static let encoderPackageName = "CohereNanoEncoder.mlpackage"
     static let decoderPackageName = "CohereNanoDecoder.mlpackage"
-    static let embedTokensName = "embed_tokens_16384x1024_i8.bin"
-    static let embedScalesName = "embed_scales_16384_f16.bin"
+    /// Decoder vocabulary: 16,384 stock tokens plus 1,500 Hebrew tokens appended by Hex V4.
+    static let vocabSize = 17_884
+    static let embedTokensName = "embed_tokens_\(vocabSize)x1024_i8.bin"
+    static let embedScalesName = "embed_scales_\(vocabSize)_f16.bin"
     static let ropeCosName = "dec_rope_cos_256x128_f16.bin"
     static let ropeSinName = "dec_rope_sin_256x128_f16.bin"
     static let melFiltersName = "mel_filters_128x257_f32.bin"
@@ -235,6 +237,9 @@ nonisolated struct CohereNanoSettings {
         "en": 62,
         "es": 169,
         "fr": 69,
+        // Hex V4 is trained on Hebrew; `iw` is the legacy code some locales still report.
+        "he": 83,
+        "iw": 83,
         "it": 97,
         "ja": 98,
         "ko": 110,

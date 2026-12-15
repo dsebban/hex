@@ -37,7 +37,7 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
     static let tMel = 3504
     static let tEnc = 438
     static let melBins = 128
-    static let vocabSize = 16_384
+    static let vocabSize = CohereNanoModelStore.vocabSize
     static let embedDim = 1024
     static let decoderLayers = 4
     static let kvHeads = 4
