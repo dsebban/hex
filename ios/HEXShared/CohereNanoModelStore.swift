@@ -30,10 +30,10 @@ nonisolated enum CohereNanoModelStore {
     }
 
     static let release = Release(
-        tag: "ios-cohere-nano-v1",
-        asset: "CohereTranscribe2Nano-v1-int8.zip",
-        bytes: 417_967_250,
-        sha256: "4bfe3d3d008bb4637cd9124ebf4f4c1548b7bc7c7a83ed23cf5c557ac170ca76"
+        tag: "ios-cohere-nano-hexv4",
+        asset: "CohereTranscribe2Nano-hexv4-int8.zip",
+        bytes: 420_725_343,
+        sha256: "10149d03d91a25057587ae954ebd57e24550c5ee4a790c9763a3da4ede3e7b96"
     )
 
     static let folderName = "cohere-nano-hexv4"
