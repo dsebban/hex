@@ -271,7 +271,7 @@ struct SetupSheet: View {
 
             VStack(spacing: 0) {
                 row(
-                    title: "Hex Keyboard",
+                    title: "Hex Hebrew Keyboard",
                     status: keyboardStatus,
                     icon: monitor.keyboardAdded == true ? .done : .todo
                 )

@@ -19,7 +19,7 @@ nonisolated struct DictateWithHexIntent: AudioRecordingIntent, LiveActivityInten
 }
 
 nonisolated struct WarmHexKeyboardIntent: AppIntent {
-    static let title: LocalizedStringResource = "Warm Hex Keyboard"
+    static let title: LocalizedStringResource = "Warm Hex Hebrew Keyboard"
     static let description = IntentDescription(
         "Lets the keyboard dictate without opening Hex."
     )
