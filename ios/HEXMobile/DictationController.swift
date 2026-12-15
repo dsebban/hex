@@ -13,7 +13,8 @@ final class DictationController {
     )
 
     private static let minCaptureDuration: TimeInterval = 0.30
-    private static let maxCaptureDuration: TimeInterval = 60.0
+    // Hex Hebrew: long dictations (the Hebrew model decodes in 35 s chunks); was 60 s, which cut them off.
+    private static let maxCaptureDuration: TimeInterval = 300.0
     private static let resultDeliveryTTL: TimeInterval = 30.0
 
     enum Phase: Equatable {
