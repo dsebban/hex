@@ -34,7 +34,7 @@ nonisolated enum CohereNanoInstaller {
     }
 
     private static func stagingURL(in root: URL) -> URL {
-        root.appendingPathComponent(".\(CohereNanoModelStore.folderName).unpacking", isDirectory: true)
+        root.appendingPathComponent(".cohere-nano.unpacking", isDirectory: true)
     }
 
     @discardableResult
@@ -47,7 +47,7 @@ nonisolated enum CohereNanoInstaller {
     ) async throws -> URL {
         let fm = FileManager.default
         try CohereNanoModelStore.prepareRoot(root)
-        let target = root.appendingPathComponent(CohereNanoModelStore.folderName, isDirectory: true)
+        let target = root.appendingPathComponent(release.folderName, isDirectory: true)
         if CohereNanoModelStore.installed(in: target, release: release, requiresMarker: true) != nil {
             return target
         }
@@ -173,7 +173,7 @@ nonisolated enum CohereNanoInstaller {
         root: URL = CohereNanoModelStore.modelsRoot
     ) -> Int64 {
         let fm = FileManager.default
-        let target = root.appendingPathComponent(CohereNanoModelStore.folderName, isDirectory: true)
+        let target = root.appendingPathComponent(release.folderName, isDirectory: true)
         let partial = partialURL(for: release, in: root)
         let staging = stagingURL(in: root)
         let freed = KeyboardParakeetDownload.bytesOnDisk(target)
@@ -195,6 +195,7 @@ nonisolated enum CohereNanoInstaller {
         release: CohereNanoModelStore.Release = CohereNanoModelStore.release,
         to partial: URL,
         session: URLSession = .shared,
+        token: String? = nil,
         progress: @escaping @Sendable (Int64, Int64) -> Void = { _, _ in }
     ) async throws {
         // A build that ships the release asset inside the app installs it offline and privately.
@@ -213,6 +214,9 @@ nonisolated enum CohereNanoInstaller {
         var request = URLRequest(url: release.downloadURL)
         if offset > 0 {
             request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
+        }
+        if let token {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         let writer = CohereNanoArchiveWriter(url: partial, offset: offset, expected: release.bytes, progress: progress)
         try await writer.run(request, session: session)
@@ -257,6 +261,21 @@ private nonisolated final class CohereNanoArchiveWriter: NSObject, URLSessionDat
         } onCancel: {
             task.cancel()
         }
+    }
+
+    /// Hugging Face redirects to a signed CDN address; the token goes only to huggingface.co.
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        var next = request
+        if next.url?.host != task.originalRequest?.url?.host {
+            next.setValue(nil, forHTTPHeaderField: "Authorization")
+        }
+        completionHandler(next)
     }
 
     func urlSession(

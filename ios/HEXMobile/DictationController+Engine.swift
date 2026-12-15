@@ -101,6 +101,7 @@ extension DictationController {
 
     func cohereNanoLoaded() {
         CohereNanoDownload.shared.settle()
+        CohereNanoUpdater.checkOnce()
     }
 
     func cohereNanoFailedToLoad(_ error: Error) {

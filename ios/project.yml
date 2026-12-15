@@ -48,6 +48,8 @@ targets:
         CFBundleDisplayName: Hex Hebrew
         # Send feedback's report key, from the build setting (HEXMobile/Feedback.xcconfig).
         BellhopReportKey: $(BELLHOP_REPORT_KEY)
+        # Read-only pull of production/ from the private model repo (CohereNanoUpdater).
+        HFModelToken: $(HF_MODEL_TOKEN)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CADisableMinimumFrameDurationOnPhone: true

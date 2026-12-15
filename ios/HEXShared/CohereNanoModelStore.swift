@@ -9,7 +9,7 @@ import os
 /// (`CohereNanoDownload`); `HEXKeyboard` loads what is in the App Group without making network
 /// requests or compiling packages.
 nonisolated enum CohereNanoModelStore {
-    struct Release: Equatable, Sendable {
+    struct Release: Equatable, Sendable, Codable {
         let tag: String
         let asset: String
         let bytes: Int64
@@ -22,21 +22,43 @@ nonisolated enum CohereNanoModelStore {
                 return url
             }
             #endif
-            return URL(string: "https://github.com/anomalyco/hex/releases/download/\(tag)/\(asset)")!
+            return URL(string: "https://huggingface.co/\(CohereNanoModelStore.updateRepo)/resolve/main/production/\(asset)")!
         }
+
+        /// One folder per release, so a new model installs beside the one in use.
+        var folderName: String { "cohere-nano-" + tag.replacingOccurrences(of: "ios-cohere-nano-", with: "") }
 
         var compiledEncoderName: String { "CohereNanoEncoder.\(sha256.prefix(16)).mlmodelc" }
         var compiledDecoderName: String { "CohereNanoDecoder.\(sha256.prefix(16)).mlmodelc" }
     }
 
-    static let release = Release(
+    /// Private Hugging Face repo whose `production/` folder holds the model the app runs.
+    static let updateRepo = "danielsiv/hex-nano-ios"
+    static let activeReleaseKey = "hexHebrew.activeRelease"
+
+    /// The model built into this app.
+    static let bundledRelease = Release(
         tag: "ios-cohere-nano-hexv4",
         asset: "CohereTranscribe2Nano-hexv4-int8.zip",
         bytes: 420_725_343,
         sha256: "10149d03d91a25057587ae954ebd57e24550c5ee4a790c9763a3da4ede3e7b96"
     )
 
-    static let folderName = "cohere-nano-hexv4"
+    /// The installed model to run: the last one `CohereNanoUpdater` installed from `production/`,
+    /// or the built-in one. Shared through the App Group so the keyboard loads the same model.
+    static var release: Release {
+        guard let data = KeyboardBridge.sharedDefaults?.data(forKey: activeReleaseKey),
+              let active = try? JSONDecoder().decode(Release.self, from: data) else {
+            return bundledRelease
+        }
+        return active
+    }
+
+    static func setActive(_ release: Release) {
+        KeyboardBridge.sharedDefaults?.set(try? JSONEncoder().encode(release), forKey: activeReleaseKey)
+    }
+
+    static var folderName: String { release.folderName }
     static let encoderPackageName = "CohereNanoEncoder.mlpackage"
     static let decoderPackageName = "CohereNanoDecoder.mlpackage"
     /// Decoder vocabulary: 16,384 stock tokens plus 1,500 Hebrew tokens appended by Hex V4.
