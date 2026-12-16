@@ -49,6 +49,34 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
     static let promptPrefix: [Int32] = [13764, 7, 4, 5, 221]
     /// Stops a chunk cleanly if greedy decoding emits the exact same token more than 16 times in a row.
     static let maxConsecutiveRepeat = 16
+
+    /// Length of a block repeating at the tail of `ids`, or 0. Same bar as the desktop decoder's mid-decode stop
+    /// (transcribe.cpp `k_stop_bar`): a `block`-token block needs max(4, ceil(min(max(8 * block, 64), 192) / block))
+    /// back-to-back copies, so a phrase said a few times for emphasis survives while a phrase loop stops well
+    /// before the 256-token budget.
+    static func repeatingTailBlock(_ ids: [Int]) -> Int {
+        let n = ids.count
+        for block in 1...128 {
+            let span = block * max(4, (min(max(8 * block, 64), 192) + block - 1) / block)
+            guard span <= n else { continue }
+            var periodic = true
+            for i in stride(from: n - 1, through: n - span + block, by: -1) where ids[i] != ids[i - block] {
+                periodic = false
+                break
+            }
+            if periodic { return block }
+        }
+        return 0
+    }
+
+    /// Drops every copy of the tail `block` but the first, as the desktop decoder does when it stops on a loop.
+    static func trimRepeatingTail(_ ids: inout [Int], block: Int) {
+        var n = ids.count
+        while block > 0, n >= 2 * block, ids[(n - block)..<n].elementsEqual(ids[(n - 2 * block)..<(n - block)]) {
+            n -= block
+        }
+        ids.removeLast(ids.count - n)
+    }
     private static let maskNegInf = Float16(-10_000.0)
 
     private let encoder: MLModel
@@ -273,6 +301,11 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
                 repeatCount = 1
             }
             generated.append(nextToken)
+            let loopBlock = Self.repeatingTailBlock(generated)
+            if loopBlock > 0 {
+                Self.trimRepeatingTail(&generated, block: loopBlock)
+                break
+            }
             guard step < Self.maxDecodeTokens else { break }
             let logits = try runStep(tokenID: nextToken, step: step)
             nextToken = try Self.argmaxFinite(logits)
