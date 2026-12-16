@@ -371,16 +371,20 @@ final class DictationSSOTTests: XCTestCase {
         XCTAssertFalse(DictationEngine.onDeviceRecognizer.keyboardSpeechFollowsApp(keyboardNeedsHex: true))
 
         // Hex Hebrew: the Hebrew model is on by default (off only when unreadable or turned off),
+        // leaves the keyboard's model switch on (it gates the Hebrew model in the keyboard too),
         // keeps the keyboard's English Parakeet off with it, and always auto-detects the language.
         let suite = "hex.tests.cohere.\(UUID().uuidString)"
         let ud = UserDefaults(suiteName: suite)!
         defer { ud.removePersistentDomain(forName: suite) }
+        let fits: UInt64 = 12_000_000_000
         XCTAssertTrue(CohereNanoSettings(defaults: ud).isEnabled)
-        XCTAssertFalse(KeyboardParakeetSettings(defaults: ud).isEnabled)
+        XCTAssertTrue(KeyboardParakeetSettings(defaults: ud).isEnabled)
+        XCTAssertEqual(KeyboardParakeetPlan.current(defaults: ud, preferred: ["en-US"], physicalMemory: fits), .off)
         XCTAssertFalse(CohereNanoSettings(defaults: nil).isEnabled)
         CohereNanoSettings(defaults: ud).isEnabled = false
         XCTAssertFalse(CohereNanoSettings(defaults: ud).isEnabled)
         XCTAssertTrue(KeyboardParakeetSettings(defaults: ud).isEnabled)
+        XCTAssertNotEqual(KeyboardParakeetPlan.current(defaults: ud, preferred: ["en-US"], physicalMemory: fits), .off)
         let langs = LanguageSettings(defaults: ud)
         let auto = CohereNanoSettings.resolvedLanguage(settings: langs, preferred: ["en-US"])
         XCTAssertEqual(auto?.tokenID, 21)
