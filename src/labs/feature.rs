@@ -286,6 +286,7 @@ define_features! {
     ToggleStopImmediately => labs(toggle_stop_immediately), "toggle-stop-immediately", Dictation, Everyone, MACOS, 20261214;
     MeetingExcludeDictation => labs(meeting_exclude_dictation), "meeting-exclude-dictation", Meetings, Everyone, MACOS, 20261214;
     Translate => labs(translate), "translate", Output, Dev, MACOS, 20261214, extra: ["translate_hotkey", "translate_target", "translate_speak"];
+    SpeechifyDictation => labs(speechify_dictation), "speechify-dictation", Models, Everyone, MACOS, 20261216;
 }
 
 impl Feature {

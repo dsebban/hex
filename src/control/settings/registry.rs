@@ -1164,6 +1164,11 @@ pub(super) const KEYS: &[Key] = &[
         "Labs: hold translate_hotkey to speak and translate into translate_target, then show and speak the result (macOS 26+)",
     ),
     key(
+        "labs.speechify_dictation",
+        Kind::Bool,
+        "Labs: English dictations are transcribed by Speechify's dictation API, with the key from $SPEECHIFY_API_KEY or the speechify-api-key file in Hex's support folder; other languages and any failure keep the local text (macOS)",
+    ),
+    key(
         "meetings.enabled",
         Kind::Bool,
         "Meetings: call detection, recording, and transcripts",

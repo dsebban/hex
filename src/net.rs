@@ -18,6 +18,8 @@ mod families;
 mod proxy;
 #[cfg(target_os = "windows")]
 mod tls12;
+#[cfg(target_os = "macos")]
+pub mod websocket;
 
 use std::time::Duration;
 

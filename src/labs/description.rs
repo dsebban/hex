@@ -385,6 +385,9 @@ impl Feature {
                 "In Toggle mode, the press that stops a dictation keeps the audio up to that press and starts transcribing at once, instead of listening a moment longer (up to 0.6 s while speech continues) for a last word. Text can appear sooner, but a press made while still speaking cuts off the end. Holding the shortcut under Tap or hold, Hold mode, the stop phrase, and meetings are unchanged (macOS)"
             }
             Self::Translate => "Translate your speech into another language.",
+            Self::SpeechifyDictation => {
+                "English dictations go to Speechify's dictation API (Homer) and its text replaces the local model's; Hebrew and other languages stay local, and a missing key ($SPEECHIFY_API_KEY or the speechify-api-key file in Hex's support folder), a clip over five minutes, or any failure keeps the local text (macOS)"
+            }
         }
     }
 }

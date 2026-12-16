@@ -122,6 +122,10 @@ ureq = { version = "3.4.2", default-features = false, features = ["native-tls"] 
 
 [target.'cfg(target_os = "macos")'.dependencies]
 capture-core = { path = "crates/capture-core" }
+# `net::websocket` for Labs › English dictation with Speechify: the TLS crate
+# ureq already uses, and a WebSocket over it with no TLS or async of its own.
+native-tls = { version = "0.2.18", default-features = false }
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 arboard = { version = "3.6.1", default-features = false }
 block2 = "0.6.2"
 core-graphics-types = "0.1.3"

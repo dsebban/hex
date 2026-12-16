@@ -73,6 +73,7 @@ mod sound_alike_vocabulary;
 mod sound_server;
 mod speaker_diarization;
 mod speaker_names;
+mod speechify_dictation;
 mod start_in_menu_bar;
 mod strings;
 mod style;
@@ -385,6 +386,7 @@ pub(super) fn all_translations() -> impl Iterator<Item = &'static (&'static str,
         .chain(window_refresh::TRANSLATIONS)
         .chain(horizon_typing::TRANSLATIONS)
         .chain(paste_dictation_audio::TRANSLATIONS)
+        .chain(speechify_dictation::TRANSLATIONS)
         .chain(vocabulary_spellings::TRANSLATIONS)
         .chain(sound_alike_vocabulary::TRANSLATIONS)
         .chain(only_my_languages::TRANSLATIONS)

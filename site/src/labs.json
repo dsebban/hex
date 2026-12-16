@@ -1348,6 +1348,17 @@
       ],
       "summary": "While a meeting records, Hex leaves your microphone out of it while you dictate. The call's audio keeps recording.",
       "title": "Leave dictation out of meetings"
+    },
+    {
+      "added": "2026-12-16",
+      "group": "models",
+      "groupTitle": "Models",
+      "id": "speechify-dictation",
+      "oses": [
+        "macos"
+      ],
+      "summary": "Hex sends English dictations to Speechify, which writes them out with punctuation and without filler words. Other languages stay on this Mac. Needs a Speechify API key.",
+      "title": "English dictation with Speechify"
     }
   ]
 }

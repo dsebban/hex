@@ -471,6 +471,11 @@ pub struct LabsSettings {
     /// Labs › Translate: hold `translate_hotkey` to translate a dictation
     /// into `translate_target` (macOS, with Translate available).
     pub translate: bool,
+    /// Labs › English dictation with Speechify: an English dictation's text
+    /// comes from Speechify's dictation API, with the key from
+    /// `$SPEECHIFY_API_KEY` or the support folder's `speechify-api-key` file
+    /// (macOS).
+    pub speechify_dictation: bool,
     /// The languages Labs › Only my languages limits Auto to, as language
     /// codes, for every model; each model reads the ones it supports, and
     /// none of them leaves Auto as it was.
@@ -797,6 +802,7 @@ impl Default for LabsSettings {
             settings_rows_icons: SettingsRowsIcons::All,
             settings_rows_agents_done: false,
             translate: false,
+            speechify_dictation: false,
             auto_languages: Vec::new(),
             annotate_agent_tools: false,
             annotate_agent_install: false,

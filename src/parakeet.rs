@@ -531,9 +531,13 @@ impl DictationWorker {
             && crate::paste::audio_fits_wav_cap(samples.len());
         let retain_audio = may_retain_audio && crate::dictation::diagnostics::enabled();
         let copied = (keep_recording || paste_audio || retain_audio).then(|| samples.clone());
-        // Only a GGUF Hebrew dictation can be rescued by the English model.
-        let pair_clip = (language == crate::dictation::hebrew_pair::HEBREW
+        // Only a GGUF Hebrew dictation can be rescued by the English model;
+        // with Labs › English dictation with Speechify, any of a person's own
+        // dictations may go to Speechify (never a `/dictations` API capture).
+        let pair_clip = ((language == crate::dictation::hebrew_pair::HEBREW
             && crate::dictation::hebrew_pair::pairs_with(selection.model))
+            || (crate::labs::speechify_dictation()
+                && !matches!(target, TranscriptionTarget::Service)))
         .then(|| samples.clone());
         let prepare_ms = submitted_at.elapsed().as_millis();
         let offline = Box::new(move |model: &mut WarmTranscriber, samples: Vec<f32>| {
@@ -972,6 +976,9 @@ fn run_inference_worker(
             job.context.heard_language = transcribed.language;
             let mut raw = transcribed.text;
             let mut language = language;
+            let heard = job.context.heard_language.as_deref();
+            let pair_clip =
+                crate::dictation::speechify::replace(&mut raw, &mut language, heard, pair_clip);
             // Personal fork ([`crate::dictation::hebrew_pair`]): a Hebrew
             // dictation the Hebrew fine-tune wrote in Latin letters is the
             // English Nano's job, which keeps the English accuracy the

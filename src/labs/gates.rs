@@ -220,6 +220,12 @@ pub fn keep_on_clipboard() -> bool {
     feature_on(Feature::KeepOnClipboard)
 }
 
+/// English dictations are transcribed by Speechify (macOS; read as a
+/// capture is submitted and again once the local model has transcribed it).
+pub fn speechify_dictation() -> bool {
+    feature_on(Feature::SpeechifyDictation)
+}
+
 /// When dictating into the OpenCode desktop app, paste the dictation's audio
 /// alongside the words without saving anything to disk (macOS; read as a
 /// capture is submitted and again as its paste commits).

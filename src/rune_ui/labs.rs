@@ -924,6 +924,10 @@ fn rows(ui: &Ui) -> Vec<Row> {
     rows.push(row(Feature::PickerSortFilter, None));
     rows.push(row(Feature::BenchmarkDetails, None));
     rows.push(row(Feature::ModelInPlace, None));
+    // Only macOS's dictation worker sends clips to Speechify.
+    if caps.os == super::platform::Os::Macos {
+        rows.push(row(Feature::SpeechifyDictation, None));
+    }
     // Metal has the K-quant kernels; the Vulkan builds embed shaders only for
     // the catalog's types, so elsewhere these files run on the CPU (#3590).
     rows.push(Row {

@@ -136,6 +136,7 @@ impl Feature {
             Self::ToggleStopImmediately => "Stop immediately in Toggle mode",
             Self::MeetingExcludeDictation => "Leave dictation out of meetings",
             Self::Translate => "Translate",
+            Self::SpeechifyDictation => "English dictation with Speechify",
         }
     }
 
@@ -517,6 +518,9 @@ impl Feature {
                 "While a meeting records, Hex leaves your microphone out of it while you dictate. The call's audio keeps recording."
             }
             Self::Translate => "Translate your speech into another language.",
+            Self::SpeechifyDictation => {
+                "Hex sends English dictations to Speechify, which writes them out with punctuation and without filler words. Other languages stay on this Mac. Needs a Speechify API key."
+            }
         }
     }
 }

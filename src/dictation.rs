@@ -51,6 +51,7 @@ pub(crate) mod service;
 pub(crate) mod short_terms;
 pub(crate) mod signature;
 pub(crate) mod sound_alike;
+pub(crate) mod speechify;
 pub(crate) mod spoken_formatting;
 pub(crate) mod spoken_symbols;
 pub(crate) mod stop_phrase;
