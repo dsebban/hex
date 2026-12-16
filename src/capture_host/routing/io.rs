@@ -288,6 +288,106 @@ pub(super) fn cli_deliver_older(
     }
 }
 
+fn rules_of(
+    config: &scrawl_capture::RouterConfig,
+    kind: RuleKind,
+) -> &std::collections::BTreeMap<String, String> {
+    match kind {
+        RuleKind::Site => &config.sites,
+        RuleKind::App => &config.apps,
+        RuleKind::Terminal => &config.terminals,
+    }
+}
+
+fn edit_routing(
+    edit: impl FnOnce(&scrawl_capture::RouterConfig) -> color_eyre::Result<scrawl_capture::RouterConfig>,
+) -> color_eyre::Result<()> {
+    let mut settings = crate::app_settings::AppSettings::load()?;
+    let base = settings.clone();
+    let next = edit(settings.capture.routing.config())?;
+    settings.capture.routing = next.into();
+    base.update(&settings)?;
+    #[cfg(target_os = "macos")]
+    if let Some(runtime) = crate::macos_rune::runtime() {
+        let _ = runtime.send(crate::macos_rune::Request::ReloadSettings);
+    }
+    Ok(())
+}
+
+pub(super) fn persist_rule((kind, key, target): (RuleKind, String, String)) -> Option<SavedRule> {
+    let mut saved = None;
+    let result = edit_routing(|config| {
+        // A site rule is saved without its scheme; remember the scheme-prefixed duplicate it
+        // replaces so Undo can put it back.
+        let key = match kind {
+            RuleKind::Site => scrawl_capture::routing::site_key(&key),
+            RuleKind::App | RuleKind::Terminal => key.trim().to_owned(),
+        };
+        let replaced = rules_of(config, kind)
+            .iter()
+            .filter(|(existing, _)| {
+                **existing != key
+                    && scrawl_capture::routing::policy::same_rule_key(kind, existing, &key)
+            })
+            .map(|(existing, value)| (existing.clone(), value.clone()))
+            .collect();
+        let was_refused = config
+            .refused_rules
+            .iter()
+            .any(|k| scrawl_capture::routing::policy::same_rule_key(kind, k, &key));
+        saved = Some(SavedRule {
+            kind,
+            before: rules_of(config, kind).get(&key).cloned(),
+            replaced,
+            key: key.clone(),
+            was_refused,
+        });
+        config
+            .with_rule(kind, key.as_str(), &target)
+            .map_err(|error| color_eyre::eyre::eyre!("{error:#}"))
+    });
+    match result {
+        Ok(()) => {
+            tracing::info!("saved a capture routing rule");
+            saved
+        }
+        Err(error) => {
+            tracing::warn!(%error, "could not save a capture routing rule");
+            None
+        }
+    }
+}
+
+pub(super) fn forget_rule(saved: &SavedRule) {
+    let result = edit_routing(|config| {
+        let mut next = config.without_rule(saved.kind, &saved.key);
+        let rules = match saved.kind {
+            RuleKind::Site => &mut next.sites,
+            RuleKind::App => &mut next.apps,
+            RuleKind::Terminal => &mut next.terminals,
+        };
+        if let Some(before) = &saved.before {
+            rules.insert(saved.key.clone(), before.clone());
+        }
+        for (key, value) in &saved.replaced {
+            rules.insert(key.clone(), value.clone());
+        }
+        if saved.was_refused
+            && !next
+                .refused_rules
+                .iter()
+                .any(|k| scrawl_capture::routing::policy::same_rule_key(saved.kind, k, &saved.key))
+        {
+            next.refused_rules.push(saved.key.clone());
+        }
+        Ok(next)
+    });
+    match result {
+        Ok(()) => tracing::info!("took back a capture routing rule"),
+        Err(error) => tracing::warn!(%error, "could not take back a capture routing rule"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use scrawl_capture::UndoReport;
@@ -350,80 +450,5 @@ mod tests {
             .is_none()
         );
         assert!(!cancel.mark_undone(), "nothing was undone");
-    }
-}
-
-fn rules_of(
-    config: &scrawl_capture::RouterConfig,
-    kind: RuleKind,
-) -> &std::collections::BTreeMap<String, String> {
-    match kind {
-        RuleKind::Site => &config.sites,
-        RuleKind::App => &config.apps,
-        RuleKind::Terminal => &config.terminals,
-    }
-}
-
-fn edit_routing(
-    edit: impl FnOnce(&scrawl_capture::RouterConfig) -> color_eyre::Result<scrawl_capture::RouterConfig>,
-) -> color_eyre::Result<()> {
-    let mut settings = crate::app_settings::AppSettings::load()?;
-    let base = settings.clone();
-    let next = edit(settings.capture.routing.config())?;
-    settings.capture.routing = next.into();
-    base.update(&settings)?;
-    #[cfg(target_os = "macos")]
-    if let Some(runtime) = crate::macos_rune::runtime() {
-        let _ = runtime.send(crate::macos_rune::Request::ReloadSettings);
-    }
-    Ok(())
-}
-
-pub(super) fn persist_rule((kind, key, target): (RuleKind, String, String)) -> Option<SavedRule> {
-    let mut saved = None;
-    let result = edit_routing(|config| {
-        let key = key.trim();
-        saved = Some(SavedRule {
-            kind,
-            key: key.to_owned(),
-            before: rules_of(config, kind).get(key).cloned(),
-            was_refused: config.refused_rules.iter().any(|k| k == key),
-        });
-        config
-            .with_rule(kind, key, &target)
-            .map_err(|error| color_eyre::eyre::eyre!("{error:#}"))
-    });
-    match result {
-        Ok(()) => {
-            tracing::info!("saved a capture routing rule");
-            saved
-        }
-        Err(error) => {
-            tracing::warn!(%error, "could not save a capture routing rule");
-            None
-        }
-    }
-}
-
-pub(super) fn forget_rule(saved: &SavedRule) {
-    let result = edit_routing(|config| {
-        let mut next = config.clone();
-        let rules = match saved.kind {
-            RuleKind::Site => &mut next.sites,
-            RuleKind::App => &mut next.apps,
-            RuleKind::Terminal => &mut next.terminals,
-        };
-        match &saved.before {
-            Some(before) => rules.insert(saved.key.clone(), before.clone()),
-            None => rules.remove(&saved.key),
-        };
-        if saved.was_refused && !next.refused_rules.contains(&saved.key) {
-            next.refused_rules.push(saved.key.clone());
-        }
-        Ok(next)
-    });
-    match result {
-        Ok(()) => tracing::info!("took back a capture routing rule"),
-        Err(error) => tracing::warn!(%error, "could not take back a capture routing rule"),
     }
 }

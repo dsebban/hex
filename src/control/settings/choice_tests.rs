@@ -10,7 +10,7 @@ use crate::app_settings::{
     AppSettings, AppearanceTheme, CALENDAR_LEAD_MINUTES, CapsLockLight, ChineseScript,
     DictationStyle, ExportSize, HotkeyKey, HotkeySlot, IndicatorPosition,
     KEEP_MICROPHONE_OPEN_SECONDS, MaxResolution, MeetingIndicatorCorner, MeetingPolicy,
-    MeetingRetention, MeetingSummaries, RecordingAudioBehavior, RecordingQuality,
+    MeetingRetention, MeetingSummaries, RecordingAudioBehavior, RecordingCodec, RecordingQuality,
     SCREENSHOT_FRAME_RATES, TranscriptionDevice, UNLOAD_IDLE_MINUTES, UpdateChannel,
 };
 
@@ -112,13 +112,19 @@ fn every_choice_key_matches_its_enum_serde_names() {
             "shortcut_mode" => serde_names(&crate::dictation::ShortcutMode::ALL),
             "screenshots.max_resolution" => serde_names(&MaxResolution::ALL),
             "screenshots.quality" => serde_names(&RecordingQuality::ALL),
+            "screenshots.record_codec" => serde_names(&RecordingCodec::ALL),
             "screenshots.export_size" => serde_names(&ExportSize::ALL),
             "screenshots.record_kind" => serde_names(&crate::app_settings::RecordKind::ALL),
             "vocabulary_boost" => serde_names(&crate::dictation::vocabulary::VocabularyBoost::ALL),
             "history_retention" => serde_names(&crate::history::HistoryRetention::ALL),
             "labs.caps_lock_light" => serde_names(&CapsLockLight::ALL),
+            "labs.settings_rows_icons" => serde_names(&crate::app_settings::SettingsRowsIcons::ALL),
             "labs.appearance_theme" => serde_names(&AppearanceTheme::ALL),
             "labs.dictation_style_choice" => serde_names(&DictationStyle::ALL),
+            "translate_target" => crate::app_settings::TRANSLATE_TARGETS
+                .iter()
+                .map(|target| (*target).to_owned())
+                .collect(),
             "meetings.summaries" => {
                 let all: Vec<_> = MeetingSummaries::ALL
                     .into_iter()

@@ -92,6 +92,7 @@ mod shortcut_pause;
 #[cfg(target_os = "macos")]
 mod suppression;
 mod transcription;
+mod translate;
 mod updater;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod voice_remote;
@@ -409,6 +410,7 @@ fn main() -> Result<()> {
             model,
             warmups,
             runs,
+            bias,
         } => {
             let backend = match backend {
                 TranscriptionBenchmarkBackend::Onnx => transcription::benchmark::Backend::Onnx,
@@ -421,7 +423,7 @@ fn main() -> Result<()> {
                     }
                 }
             };
-            transcription::benchmark::run(&manifest, warmups, runs, backend)
+            transcription::benchmark::run(&manifest, warmups, runs, backend, bias)
         }
     }
 }

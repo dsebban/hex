@@ -147,6 +147,17 @@
       "title": "Keep dictation on clipboard"
     },
     {
+      "added": "2026-12-12",
+      "group": "output",
+      "groupTitle": "Output",
+      "id": "paste-dictation-audio",
+      "oses": [
+        "macos"
+      ],
+      "summary": "When you dictate into the OpenCode desktop app, Hex pastes the recording along with the words. OpenCode uses the audio when its model can listen, and the words otherwise. Nothing is saved.",
+      "title": "Paste dictation audio"
+    },
+    {
       "added": "2026-10-31",
       "group": "output",
       "groupTitle": "Output",
@@ -194,6 +205,32 @@
       ],
       "summary": "Remove filler words such as um and uh from dictations, without an AI model",
       "title": "Remove filler words"
+    },
+    {
+      "added": "2026-12-10",
+      "group": "output",
+      "groupTitle": "Output",
+      "id": "tech-words",
+      "oses": [
+        "macos",
+        "windows",
+        "linux"
+      ],
+      "summary": "Write common tech terms the standard way in English dictations: spoken letters such as a p i become API, and github becomes GitHub",
+      "title": "Tech terms"
+    },
+    {
+      "added": "2026-12-10",
+      "group": "output",
+      "groupTitle": "Output",
+      "id": "italian-cleanup",
+      "oses": [
+        "macos",
+        "windows",
+        "linux"
+      ],
+      "summary": "Remove ehm, uhm, and mmm from Italian dictations and fix slips like perchè and pò, without an AI model",
+      "title": "Clean up Italian"
     },
     {
       "added": "2026-11-13",
@@ -524,6 +561,17 @@
       "title": "Hide menu bar icon"
     },
     {
+      "added": "2026-12-10",
+      "group": "dictation",
+      "groupTitle": "Dictation",
+      "id": "start-in-menu-bar",
+      "oses": [
+        "macos"
+      ],
+      "summary": "Hex starts with its window closed and opens it only from the menu bar icon, even with the Dock icon shown",
+      "title": "Start in the menu bar"
+    },
+    {
       "added": "2026-11-03",
       "group": "output",
       "groupTitle": "Output",
@@ -649,6 +697,17 @@
       ],
       "summary": "Show your next calendar meetings in the menu bar menu. Choosing one with a call link opens it. That click doesn't start a recording.",
       "title": "Upcoming meetings in menu bar"
+    },
+    {
+      "added": "2026-12-14",
+      "group": "meetings",
+      "groupTitle": "Meetings",
+      "id": "hide-unanswered-invites",
+      "oses": [
+        "macos"
+      ],
+      "summary": "Leave calendar invitations you haven't replied to out of upcoming meetings, reminders, and call matching.",
+      "title": "Hide unanswered invitations"
     },
     {
       "added": "2026-11-09",
@@ -785,6 +844,17 @@
       ],
       "summary": "Drop a WAV, MP3, AAC, M4A, MP4, MOV, AIFF, CAF, FLAC, OGG, Opus, WebM, or MKV file on the Hex window to save its transcript as a text file next to it",
       "title": "Transcribe dropped audio"
+    },
+    {
+      "added": "2026-12-09",
+      "group": "history",
+      "groupTitle": "History",
+      "id": "keep-cancelled-words",
+      "oses": [
+        "macos"
+      ],
+      "summary": "A cancelled dictation keeps what you said in History, labeled Cancelled",
+      "title": "Keep cancelled words"
     },
     {
       "added": "2026-11-20",
@@ -1038,6 +1108,28 @@
       "title": "Keep Bluetooth microphone warm"
     },
     {
+      "added": "2026-12-10",
+      "group": "dictation",
+      "groupTitle": "Dictation",
+      "id": "dictation-mic",
+      "oses": [
+        "macos"
+      ],
+      "summary": "hex dictation start --mic <name> records that dictation from the microphone named. Your saved microphone stays.",
+      "title": "Pick the microphone from the CLI"
+    },
+    {
+      "added": "2026-12-10",
+      "group": "dictation",
+      "groupTitle": "Dictation",
+      "id": "backup-microphone",
+      "oses": [
+        "macos"
+      ],
+      "summary": "When your microphone is connected but silent, like a wireless receiver whose transmitter is off, the backup records that dictation. The next one tries your microphone again.",
+      "title": "Backup microphone"
+    },
+    {
       "added": "2026-12-03",
       "group": "dictation",
       "groupTitle": "Dictation",
@@ -1073,6 +1165,19 @@
       "title": "Meeting events for other apps"
     },
     {
+      "added": "2026-12-10",
+      "group": "meetings",
+      "groupTitle": "Meetings",
+      "id": "meeting-tags",
+      "oses": [
+        "macos",
+        "windows",
+        "linux"
+      ],
+      "summary": "Tag recordings with your own labels, filter the list by tag, and keep tags in the exported Markdown",
+      "title": "Meeting tags"
+    },
+    {
       "added": "2026-12-08",
       "group": "output",
       "groupTitle": "Output",
@@ -1087,14 +1192,162 @@
       "added": "2026-12-09",
       "group": "dictation",
       "groupTitle": "Dictation",
-      "id": "cohere-spellings",
+      "id": "vocabulary-spellings",
       "oses": [
         "macos",
         "windows",
         "linux"
       ],
-      "summary": "Cohere Transcribe 2 and 2 Nano write your vocabulary terms in place of their Misheard as spellings",
-      "title": "Vocabulary for Cohere 2"
+      "summary": "Models that take no vocabulary, like Cohere Transcribe 2, GigaAM and Apple Speech, write your terms in place of their Misheard as spellings",
+      "title": "Misheard as for every model"
+    },
+    {
+      "added": "2026-12-10",
+      "group": "dictation",
+      "groupTitle": "Dictation",
+      "id": "sound-alike-vocabulary",
+      "oses": [
+        "macos",
+        "windows",
+        "linux"
+      ],
+      "summary": "Spell names and split words from your Vocabulary your way when a transcript writes them another way that sounds the same",
+      "title": "Sound-alike vocabulary"
+    },
+    {
+      "added": "2026-12-10",
+      "group": "shortcuts",
+      "groupTitle": "Shortcuts",
+      "id": "cancel-any-mode",
+      "oses": [
+        "macos",
+        "windows",
+        "linux"
+      ],
+      "summary": "The Cancel shortcut discards a dictation in every trigger mode, including a double-tap lock, not only in Tap",
+      "title": "Cancel in any mode"
+    },
+    {
+      "added": "2026-12-10",
+      "group": "meetings",
+      "groupTitle": "Meetings",
+      "id": "meeting-retranscribe",
+      "oses": [
+        "macos",
+        "windows",
+        "linux"
+      ],
+      "summary": "Run a finished meeting's saved audio again in another language, keeping the old transcript to restore",
+      "title": "Transcribe meetings again"
+    },
+    {
+      "added": "2026-12-10",
+      "group": "shortcuts",
+      "groupTitle": "Shortcuts",
+      "id": "shortcut-picks-mode",
+      "oses": [
+        "macos"
+      ],
+      "summary": "Give each extra dictation shortcut its own mode, so its dictations use that mode's vocabulary, replacements, and rewrite instead of the ones matching the app in front",
+      "title": "Each shortcut picks a mode"
+    },
+    {
+      "added": "2026-12-10",
+      "group": "history",
+      "groupTitle": "History",
+      "id": "history-actions",
+      "oses": [
+        "macos",
+        "windows",
+        "linux"
+      ],
+      "summary": "Compare a dictation with the transcript it started from, and copy an old dictation rewritten by one of your modes",
+      "title": "History actions"
+    },
+    {
+      "added": "2026-12-10",
+      "group": "meetings",
+      "groupTitle": "Meetings",
+      "id": "speaker-diarization",
+      "oses": [
+        "macos",
+        "windows",
+        "linux"
+      ],
+      "summary": "Tell remote speakers apart by voice in meeting transcripts as Speaker 1, Speaker 2, and so on, matched on this device",
+      "title": "Speaker diarization"
+    },
+    {
+      "added": "2026-12-10",
+      "group": "shortcuts",
+      "groupTitle": "Shortcuts",
+      "id": "compositor-shortcuts",
+      "oses": [
+        "linux"
+      ],
+      "summary": "On Wayland desktops that offer it, such as Hyprland, the desktop binds the exact keys you record, without a config edit",
+      "title": "Compositor shortcuts"
+    },
+    {
+      "added": "2026-12-10",
+      "group": "models",
+      "groupTitle": "Models",
+      "id": "only-my-languages",
+      "oses": [
+        "macos",
+        "windows",
+        "linux"
+      ],
+      "summary": "On Auto, transcribe only in the languages you choose, so a short clip never comes out in a language you don't speak",
+      "title": "Only my languages"
+    },
+    {
+      "added": "2026-12-14",
+      "group": "dictation",
+      "groupTitle": "Dictation",
+      "id": "settings-rows",
+      "oses": [
+        "macos",
+        "windows",
+        "linux"
+      ],
+      "summary": "Flat groups, plainer names and one-click controls in every settings view",
+      "title": "New settings layout"
+    },
+    {
+      "added": "2026-12-14",
+      "group": "dictation",
+      "groupTitle": "Dictation",
+      "id": "sidebar-search",
+      "oses": [
+        "macos",
+        "windows",
+        "linux"
+      ],
+      "summary": "Type in the sidebar to search every setting. Results replace the sidebar until you clear them",
+      "title": "Inline settings search in sidebar"
+    },
+    {
+      "added": "2026-12-14",
+      "group": "dictation",
+      "groupTitle": "Dictation",
+      "id": "toggle-stop-immediately",
+      "oses": [
+        "macos"
+      ],
+      "summary": "Stop listening when you press the shortcut again. Text can appear sooner, but pressing too early can cut off your last word.",
+      "title": "Stop immediately in Toggle mode"
+    },
+    {
+      "added": "2026-12-14",
+      "group": "meetings",
+      "groupTitle": "Meetings",
+      "id": "meeting-exclude-dictation",
+      "oses": [
+        "macos"
+      ],
+      "summary": "While a meeting records, Hex leaves your microphone out of it while you dictate. The call's audio keeps recording.",
+      "title": "Leave dictation out of meetings"
     }
   ]
 }

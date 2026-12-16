@@ -1,3 +1,4 @@
+import Accelerate
 import CoreML
 import Foundation
 
@@ -12,17 +13,17 @@ nonisolated enum CohereNanoRuntimeError: Error, LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .invalidResourceSize:
-            String(localized: "The 14-language speech model files are damaged.")
+            String(localized: "The Hebrew speech model files are damaged.")
         case .invalidTokenizer:
-            String(localized: "The 14-language speech model vocabulary couldn't be read.")
+            String(localized: "The Hebrew speech model vocabulary couldn't be read.")
         case .invalidModelShape:
-            String(localized: "The 14-language speech model has an unexpected layout.")
+            String(localized: "The Hebrew speech model has an unexpected layout.")
         case .invalidAudio:
             String(localized: "Couldn't read the recording.")
         case .nonFiniteLogits:
-            String(localized: "The 14-language speech model produced an invalid result.")
+            String(localized: "The Hebrew speech model produced an invalid result.")
         case .missingOutput:
-            String(localized: "The 14-language speech model didn't return a result.")
+            String(localized: "The Hebrew speech model didn't return a result.")
         }
     }
 }
@@ -37,7 +38,7 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
     static let tMel = 3504
     static let tEnc = 438
     static let melBins = 128
-    static let vocabSize = 16_384
+    static let vocabSize = CohereNanoModelStore.vocabSize
     static let embedDim = 1024
     static let decoderLayers = 4
     static let kvHeads = 4
@@ -47,8 +48,39 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
     static let eosTokenID = 3
     /// `[▁, <|startofcontext|>, <|startoftranscript|>, <|pnc|>, <|verbatim|>]`
     static let promptPrefix: [Int32] = [13764, 7, 4, 5, 221]
+    /// Hebrew then English: the languages a blank auto-detect chunk is read again in.
+    static let blankRetryLanguageTokenIDs: [Int32] = [83, 62]
+
     /// Stops a chunk cleanly if greedy decoding emits the exact same token more than 16 times in a row.
     static let maxConsecutiveRepeat = 16
+
+    /// Length of a block repeating at the tail of `ids`, or 0. Same bar as the desktop decoder's mid-decode stop
+    /// (transcribe.cpp `k_stop_bar`): a `block`-token block needs max(4, ceil(min(max(8 * block, 64), 192) / block))
+    /// back-to-back copies, so a phrase said a few times for emphasis survives while a phrase loop stops well
+    /// before the 256-token budget.
+    static func repeatingTailBlock(_ ids: [Int]) -> Int {
+        let n = ids.count
+        for block in 1...128 {
+            let span = block * max(4, (min(max(8 * block, 64), 192) + block - 1) / block)
+            guard span <= n else { continue }
+            var periodic = true
+            for i in stride(from: n - 1, through: n - span + block, by: -1) where ids[i] != ids[i - block] {
+                periodic = false
+                break
+            }
+            if periodic { return block }
+        }
+        return 0
+    }
+
+    /// Drops every copy of the tail `block` but the first, as the desktop decoder does when it stops on a loop.
+    static func trimRepeatingTail(_ ids: inout [Int], block: Int) {
+        var n = ids.count
+        while block > 0, n >= 2 * block, ids[(n - block)..<n].elementsEqual(ids[(n - 2 * block)..<(n - block)]) {
+            n -= block
+        }
+        ids.removeLast(ids.count - n)
+    }
     private static let maskNegInf = Float16(-10_000.0)
 
     private let encoder: MLModel
@@ -105,33 +137,82 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
         return try transcribe(samples: samples, languageTokenID: languageTokenID)
     }
 
+    /// What a transcription did, for History when nothing came out.
+    struct Report: Sendable {
+        var chunks = 0
+        var silentChunks = 0
+        var rms: Float = 0
+        /// Each decoded chunk's first chosen token (3 is end of text) and token count.
+        var firstTokens: [Int] = []
+        var tokens = 0
+
+        var summary: String {
+            String(format: "rms %.5f, %d chunk(s), %d silent, %d token(s), first %@",
+                   rms, chunks, silentChunks, tokens, firstTokens.map(String.init).joined(separator: "/"))
+        }
+    }
+
+    func transcribeReporting(
+        audioURL: URL,
+        languageTokenID: Int32 = CohereNanoSettings.autoLanguageTokenID
+    ) throws -> (text: String, report: Report) {
+        let samples = try CohereNanoFrontend.loadAudio16kMono(from: audioURL)
+        var report = Report()
+        let text = try transcribe(samples: samples, languageTokenID: languageTokenID, report: &report)
+        return (text, report)
+    }
+
     func transcribe(
         samples: [Float],
         languageTokenID: Int32 = CohereNanoSettings.autoLanguageTokenID
     ) throws -> String {
+        var report = Report()
+        return try transcribe(samples: samples, languageTokenID: languageTokenID, report: &report)
+    }
+
+    func transcribe(
+        samples: [Float],
+        languageTokenID: Int32,
+        report: inout Report
+    ) throws -> String {
+        if !samples.isEmpty {
+            samples.withUnsafeBufferPointer { buf in
+                vDSP_rmsqv(buf.baseAddress!, 1, &report.rms, vDSP_Length(buf.count))
+            }
+        }
         guard !CohereNanoFrontend.isSilent(samples[...]) else { return "" }
         let chunks = CohereNanoFrontend.splitChunks(samples)
+        report.chunks = chunks.count
         var parts: [String] = []
         parts.reserveCapacity(chunks.count)
         for chunk in chunks {
             try Task.checkCancellation()
-            guard !CohereNanoFrontend.isSilent(chunk) else { continue }
-            let text = try autoreleasepool {
+            guard !CohereNanoFrontend.isSilent(chunk) else {
+                report.silentChunks += 1
+                continue
+            }
+            let (text, first, count) = try autoreleasepool {
                 try transcribeChunk(chunk, languageTokenID: languageTokenID)
             }
-            if !text.isEmpty {
-                parts.append(text)
+            report.firstTokens.append(first)
+            report.tokens += count
+            // A pair of quotes the model wrapped a whole chunk in goes before the chunks are
+            // joined, so each one is still read as the raw model text (#3716).
+            let unwrapped = CohereNanoFrontend.unwrapped(text)
+            if !unwrapped.isEmpty {
+                parts.append(unwrapped)
             }
         }
         return CohereNanoFrontend.joinTranscripts(parts)
     }
 
-    private func transcribeChunk(_ samples: ArraySlice<Float>, languageTokenID: Int32) throws -> String {
+    /// The chunk's text, its first chosen token (-1 when it never decoded) and how many tokens it kept.
+    private func transcribeChunk(_ samples: ArraySlice<Float>, languageTokenID: Int32) throws -> (String, Int, Int) {
         let (melF32, validMel) = CohereNanoFrontend.extractMel(
             samples: samples,
             melFiltersTransposed: melFiltersTransposed
         )
-        guard validMel > 0 else { return "" }
+        guard validMel > 0 else { return ("", -1, 0) }
 
         let melArr = try MLMultiArray(shape: [1, NSNumber(value: Self.tMel), NSNumber(value: Self.melBins)], dataType: .float16)
         let m1Arr = try MLMultiArray(shape: [1, 1, NSNumber(value: Self.tMel / 2), 1], dataType: .float16)
@@ -247,35 +328,71 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
             return logits
         }
 
-        let prompt = Self.promptPrefix + [languageTokenID]
-        var lastLogits: MLMultiArray?
-        for (step, tokenID) in prompt.enumerated() {
-            lastLogits = try runStep(tokenID: Int(tokenID), step: step)
-        }
-        guard let initialLogits = lastLogits else { return "" }
-
-        var generated: [Int] = []
-        generated.reserveCapacity(64)
-        var nextToken = try Self.argmaxFinite(initialLogits)
-        var step = prompt.count
-        var prevToken = -1
-        var repeatCount = 0
-
-        while nextToken != Self.eosTokenID {
-            if nextToken == prevToken {
-                repeatCount += 1
-                if repeatCount > Self.maxConsecutiveRepeat { break }
-            } else {
-                prevToken = nextToken
-                repeatCount = 1
+        /// Greedy decode with `language` as the prompt's language token: the kept tokens, the
+        /// first one chosen, and the chosen tokens' mean log-probability.
+        func decode(_ language: Int32) throws -> (ids: [Int], first: Int, meanLogProb: Float)? {
+            let prompt = Self.promptPrefix + [language]
+            var lastLogits: MLMultiArray?
+            for (step, tokenID) in prompt.enumerated() {
+                lastLogits = try runStep(tokenID: Int(tokenID), step: step)
             }
-            generated.append(nextToken)
-            guard step < Self.maxDecodeTokens else { break }
-            let logits = try runStep(tokenID: nextToken, step: step)
-            nextToken = try Self.argmaxFinite(logits)
-            step += 1
+            guard var logits = lastLogits else { return nil }
+
+            var generated: [Int] = []
+            generated.reserveCapacity(64)
+            var nextToken = try Self.argmaxFinite(logits)
+            let firstToken = nextToken
+            var logProbSum: Float = 0
+            var step = prompt.count
+            var prevToken = -1
+            var repeatCount = 0
+
+            while nextToken != Self.eosTokenID {
+                if nextToken == prevToken {
+                    repeatCount += 1
+                    if repeatCount > Self.maxConsecutiveRepeat { break }
+                } else {
+                    prevToken = nextToken
+                    repeatCount = 1
+                }
+                generated.append(nextToken)
+                logProbSum += Self.logProb(logits, of: nextToken)
+                let loopBlock = Self.repeatingTailBlock(generated)
+                if loopBlock > 0 {
+                    Self.trimRepeatingTail(&generated, block: loopBlock)
+                    break
+                }
+                guard step < Self.maxDecodeTokens else { break }
+                logits = try runStep(tokenID: nextToken, step: step)
+                nextToken = try Self.argmaxFinite(logits)
+                step += 1
+            }
+            let mean = generated.isEmpty ? -Float.infinity : logProbSum / Float(generated.count)
+            return (generated, firstToken, mean)
         }
-        return tokenizer.decode(generated)
+
+        guard let auto = try decode(languageTokenID) else { return ("", -1, 0) }
+        var kept = auto.ids
+        var text = tokenizer.decode(kept)
+        // Short speech wrapped in silence or noise can make auto-detect pick a bare space, then end
+        // of text, which trims to nothing. Hebrew and English read again from the same audio; the
+        // more confident one with letters wins. A transcript auto-detect gave is never changed.
+        if languageTokenID == CohereNanoSettings.autoLanguageTokenID,
+           text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            var best: (ids: [Int], text: String, meanLogProb: Float)?
+            for forced in Self.blankRetryLanguageTokenIDs {
+                guard let retry = try decode(forced) else { continue }
+                let retryText = tokenizer.decode(retry.ids)
+                guard retryText.unicodeScalars.contains(where: { $0.properties.isAlphabetic }),
+                      retry.meanLogProb > (best?.meanLogProb ?? -Float.infinity) else { continue }
+                best = (retry.ids, retryText, retry.meanLogProb)
+            }
+            if let best {
+                kept = best.ids
+                text = best.text
+            }
+        }
+        return (text, auto.first, kept.count)
     }
 
     /// Reads one 1,024-byte row from the mmap'd `int8` table and dequantizes it with its `fp16` scale.
@@ -357,6 +474,24 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    /// The log-probability of `index` under `logits` (a log-softmax of one entry).
+    private static func logProb(_ logits: MLMultiArray, of index: Int) -> Float {
+        let n = logits.count
+        let stride = logits.strides.last?.intValue ?? 1
+        var values = [Float](repeating: 0, count: n)
+        if logits.dataType == .float16 {
+            let ptr = logits.dataPointer.bindMemory(to: Float16.self, capacity: n * stride)
+            for i in 0..<n { values[i] = Float(ptr[i * stride]) }
+        } else {
+            let ptr = logits.dataPointer.bindMemory(to: Float.self, capacity: n * stride)
+            for i in 0..<n { values[i] = ptr[i * stride] }
+        }
+        let top = values.max() ?? 0
+        var sum: Float = 0
+        for v in values { sum += expf(v - top) }
+        return values[index] - top - logf(sum)
     }
 
     private static func argmaxFinite(_ logits: MLMultiArray) throws -> Int {

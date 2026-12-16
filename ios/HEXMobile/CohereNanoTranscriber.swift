@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-/// Settings › Labs › 14-language speech model transcriber inside `HEXMobile`.
+/// Settings › Labs › Hebrew speech model transcriber inside `HEXMobile`.
 /// Mirrors `ParakeetUltraTranscriber`, backed by the pure-Swift Core ML `CohereNanoRuntime`
 /// running strictly on `.cpuAndNeuralEngine` from the shared App Group folder.
 actor CohereNanoTranscriber: LocalTranscribing {
@@ -14,20 +14,20 @@ actor CohereNanoTranscriber: LocalTranscribing {
         var errorDescription: String? {
             switch self {
             case .notPrepared:
-                String(localized: "The 14-language speech model isn't ready.")
+                String(localized: "The Hebrew speech model isn't ready.")
             case .emptyTranscript:
                 String(localized: "No speech heard.")
             case .notEnoughMemory:
-                String(localized: "Not enough memory for the 14-language speech model.")
+                String(localized: "Not enough memory for the Hebrew speech model.")
             case .notDownloaded:
-                String(localized: "The 14-language speech model isn't downloaded yet.")
+                String(localized: "The Hebrew speech model isn't downloaded yet.")
             }
         }
     }
 
     static let name = DictationEngine.cohereNano.displayName
     nonisolated static var setAsideMessage: String {
-        String(localized: "Hex closed while getting the 14-language speech model ready, likely short of memory.")
+        String(localized: "Hex closed while getting the Hebrew speech model ready, likely short of memory.")
     }
     static let loadGuardModel = "cohereNano"
     static let compileRecordKey = "cohereNano.compiledForSystem"
@@ -42,6 +42,9 @@ actor CohereNanoTranscriber: LocalTranscribing {
     let languageIdentifier: String
     let languageTokenID: Int32
     private var runtime: CohereNanoRuntime?
+    private(set) var lastTranscriptLanguage: String?
+    /// What the model did on the last dictation, for History (`CohereNanoRuntime.Report`).
+    private(set) var lastReport: String?
 
     init(language: String, tokenID: Int32) {
         languageIdentifier = language
@@ -121,13 +124,17 @@ actor CohereNanoTranscriber: LocalTranscribing {
             throw TranscriberError.notPrepared
         }
         let tokenID = languageTokenID
-        let text = try await Task.detached(priority: .userInitiated) {
-            try runtime.transcribe(audioURL: audioURL, languageTokenID: tokenID)
+        lastTranscriptLanguage = nil
+        let (text, report) = try await Task.detached(priority: .userInitiated) {
+            try runtime.transcribeReporting(audioURL: audioURL, languageTokenID: tokenID)
         }.value
+        lastReport = report.summary
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             throw TranscriberError.emptyTranscript
         }
+        // The model detects the language itself: the pipeline after it follows its letters.
+        lastTranscriptLanguage = TranscriptScript.language(of: trimmed)
         return trimmed
     }
 }

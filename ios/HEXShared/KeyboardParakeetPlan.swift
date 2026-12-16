@@ -94,7 +94,8 @@ nonisolated enum KeyboardParakeetPlan: Equatable, Sendable {
             physicalMemory: physicalMemory
         )
         return resolve(
-            isEnabled: parakeet.isEnabled,
+            // The Hebrew model takes the keyboard's dictation, so Parakeet neither downloads nor loads.
+            isEnabled: parakeet.isEnabled && !CohereNanoSettings(defaults: defaults).isEnabled,
             fitsDevice: KeyboardParakeetSettings.fits(physicalMemory: physicalMemory),
             twoLanguageEnabled: TwoLanguageDictationSettings(defaults: defaults).isEnabled,
             multilingualLanguage: multilingual,

@@ -13,7 +13,8 @@ final class DictationController {
     )
 
     private static let minCaptureDuration: TimeInterval = 0.30
-    private static let maxCaptureDuration: TimeInterval = 60.0
+    // Hex Hebrew: long dictations (the Hebrew model decodes in 35 s chunks); was 60 s, which cut them off.
+    private static let maxCaptureDuration: TimeInterval = 300.0
     private static let resultDeliveryTTL: TimeInterval = 30.0
 
     enum Phase: Equatable {
@@ -169,6 +170,11 @@ final class DictationController {
     /// (`SpeechModelUnavailable.lineBesideOffer`).
     var languageOfferLine: String?
     private let languageSettings: LanguageSettings
+    /// The App Group switches that pick Hex's engine (`EngineSettings.current`), read again
+    /// whenever Hex comes to the front.
+    @ObservationIgnored let engineSettings: () -> EngineSettings
+    /// `engineSettings` as the engine now dictating was picked with, nil before any.
+    @ObservationIgnored var preparedEngineSettings: EngineSettings?
     var modelPreparation = ModelPreparationProgress(
         fractionCompleted: 0,
         detail: String(localized: "Checking the speech model")
@@ -215,7 +221,8 @@ final class DictationController {
         learnedDictationCorrections: (@MainActor (String?) -> [DictationCorrection])? = nil,
         languageSettings: LanguageSettings = LanguageSettings(),
         multilingualDownload: ParakeetUltraDownload? = nil,
-        downloadNetwork: SpeechModelDownloadNetwork? = nil
+        downloadNetwork: SpeechModelDownloadNetwork? = nil,
+        engineSettings: @escaping () -> EngineSettings = { EngineSettings.current() }
     ) {
         // Before anything reads them: Parakeet's files live in the App Group now.
         SpeechModelStore.moveLegacyDownloads()
@@ -248,6 +255,7 @@ final class DictationController {
         self.fileManager = fileManager
         self.now = now
         self.languageSettings = languageSettings
+        self.engineSettings = engineSettings
         self.dictationLanguage = languageSettings.dictationLanguage
         self.followedKeyboardLanguage = languageSettings.keyboardDictationLanguage()
         resolvedBridge.reviewWarmDurationForKeyboardDictation()
@@ -781,10 +789,12 @@ final class DictationController {
                 guard let self, self.jobGeneration == captureGeneration, !Task.isCancelled else {
                     return
                 }
-                // The steps in-keyboard dictation runs too, plus Apple Intelligence's cleanup.
+                // The steps in-keyboard dictation runs too, plus Apple Intelligence's cleanup,
+                // in the language the transcript came out in.
+                let transcriptLanguage = await activeTranscriber.lastTranscriptLanguage ?? session.language
                 let pipeline = DictationPipeline(
                     preferences: session.preferences,
-                    language: session.language
+                    language: transcriptLanguage
                 )
                 let cleanupEngine = session.engine
                 let cleanupStyle = session.preferences.style
@@ -800,13 +810,28 @@ final class DictationController {
                         )
                     } : nil
                 ) { tagged in
-                    await self.cleanedTranscriptIfEnabled(tagged, session: session)
+                    await self.cleanedTranscriptIfEnabled(tagged, session: session, language: transcriptLanguage)
                 }
                 let translated = stages.translated
                 guard self.jobGeneration == captureGeneration, !Task.isCancelled else {
                     return
                 }
-                let formatted = stages.formatted
+                // Labs › Signature, read now so a toggle or text changed while it transcribed
+                // applies to this dictation: the transcript, the clipboard and the keyboard's
+                // result all carry the signed text, and the keyboard leaves it as it is.
+                var formatted = SignatureSettings().signed(stages.formatted)
+                // The steps after the model never turn words it heard into nothing.
+                if formatted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    formatted = rawText
+                }
+                await self.recordHistory(
+                    outcome: formatted.isEmpty ? .empty : .text, text: formatted,
+                    raw: rawText == formatted ? nil : rawText, language: transcriptLanguage,
+                    detail: formatted.isEmpty ? "formatting left nothing" : nil,
+                    transcriber: activeTranscriber, audio: captureURL, seconds: finalDuration,
+                    started: transcribeStarted, keyboard: keyboardJobID != nil
+                )
                 self.recordingDuration = 0
                 self.transcript = formatted
                 if keyboardJobID == nil && !formatted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -861,6 +886,16 @@ final class DictationController {
                 guard !Task.isCancelled, let self, self.jobGeneration == captureGeneration else {
                     return
                 }
+                if !(error is CancellationError) {
+                    let quiet = EmptyCapture.endsQuietly(error)
+                    let report = await activeTranscriber.lastReport
+                    await self.recordHistory(
+                        outcome: quiet ? .empty : .failed, text: "", raw: nil, language: nil,
+                        detail: quiet ? "heard no words" + (report.map { " (\($0))" } ?? "") : "\(error)",
+                        transcriber: activeTranscriber, audio: captureURL, seconds: finalDuration,
+                        started: transcribeStarted, keyboard: keyboardJobID != nil
+                    )
+                }
                 self.recordingDuration = 0
                 self.liveActivity.endImmediately()
                 // Nothing was said: end quietly, as a capture too short to hold a word does.
@@ -886,17 +921,50 @@ final class DictationController {
         }
     }
 
+    /// Adds this dictation to History and sends its counts to Hex's metrics (never the words).
+    private func recordHistory(
+        outcome: DictationHistoryEntry.Outcome,
+        text: String,
+        raw: String?,
+        language: String?,
+        detail: String?,
+        transcriber: any LocalTranscribing,
+        audio: URL,
+        seconds: TimeInterval,
+        started: Date,
+        keyboard: Bool
+    ) async {
+        let engine = transcriber.engine
+        let entry = DictationHistoryEntry(
+            source: keyboard ? "keyboard" : "app",
+            engine: engine.displayName,
+            model: engine == .cohereNano ? CohereNanoModelStore.release.tag : nil,
+            language: TranscriptScript.language(of: text) ?? language,
+            outcome: outcome,
+            text: text,
+            raw: raw,
+            detail: detail,
+            audioSeconds: seconds,
+            transcribeMS: Int((Date().timeIntervalSince(started) * 1000).rounded())
+        )
+        await Task.detached(priority: .utility) {
+            DictationHistory.record(entry, audio: audio)
+        }.value
+        DictationMetrics.sendPending()
+    }
+
     /// The cleanup experiment's one pass, before formatting. Any failure keeps the raw text.
     private func cleanedTranscriptIfEnabled(
         _ rawText: String,
-        session: ActiveCaptureSession
+        session: ActiveCaptureSession,
+        language: String
     ) async -> String {
         guard session.usesCleanup,
               session.preferences.style != .verbatim,
               !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let cleaner,
               cleaner.isAvailable,
-              cleaner.supports(language: session.language) else {
+              cleaner.supports(language: language) else {
             return rawText
         }
         return await cleaner.clean(rawText) ?? rawText

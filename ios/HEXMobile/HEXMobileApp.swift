@@ -19,6 +19,8 @@ struct HEXMobileApp: App {
         HinglishSettings().applyLaunchArguments()
         GreeklishSettings().applyLaunchArguments()
         TwoLanguageDictationSettings().applyLaunchArguments()
+        ShowWhatGoesInSettings().applyLaunchArguments()
+        ParakeetLiveWordsSettings().applyLaunchArguments()
         VoiceIsolationSettings().applyLaunchArguments()
         WhileDictatingAudioSettings().applyLaunchArguments()
         MultilingualParakeetSettings().applyLaunchArguments()
@@ -98,6 +100,10 @@ struct HEXMobileApp: App {
             WhatsNew.openedByLink = true
             // A Hex words file from AirDrop, Files or Open in Hex: its review sheet.
             if HexInbox.open(url) { return }
+            if url.host == "history" {
+                openPage = .history
+                return
+            }
             guard let request = KeyboardLaunchRequest(url: url) else { return }
             if case .setup = request {
                 openedFromKeyboard = false
@@ -133,7 +139,7 @@ struct HEXMobileApp: App {
                 dictation.startKeyboardParakeetDownloadIfWanted()
                 // Settings › Labs › Smart context autocorrect: downloads its model on Wi-Fi.
                 TypingLMDownload.shared.startAutomaticallyIfNeeded()
-                // Settings › Labs › 14-language speech model: downloads on Wi-Fi when opted in.
+                // Settings › Labs › Hebrew speech model: downloads on Wi-Fi when opted in.
                 CohereNanoDownload.shared.startAutomaticallyIfNeeded()
             }
         }

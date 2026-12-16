@@ -14,14 +14,14 @@ use rune_kit::{
 };
 use rune_theme_opencode::icons as oc;
 use scrawl_capture::RuleKind;
-use scrawl_capture::routing::policy::{self, AutoSend};
+use scrawl_capture::routing::policy::AutoSend;
 
 use crate::capture_host::routing::rule_match::{display_site, shorten_home, site_is_subpath};
 use crate::capture_host::{RouteDest, jev_available, recent_sessions};
 use crate::desktop::i18n::{tr, tr_fill};
 use crate::rune_ui::controls::{
     ButtonKind, CardRow, METRICS, ModalWidth, Paint, button, card, folder_label, icon_row,
-    modal_panel, modal_scroll_body, modal_section_with, modal_sheet, note, segmented, setting_row,
+    modal_panel, modal_scroll_body, modal_sheet, note, section_with, segmented, setting_row,
     toggle_row, value_button, value_font,
 };
 use crate::rune_ui::{Modal, Pane, Ui, icons};
@@ -183,7 +183,8 @@ fn project_folders(ui: &Ui) -> Vec<(String, String)> {
 }
 
 /// Installed applications that may have a `routing.apps` rule (macOS bundle
-/// IDs excluding general-purpose apps).
+/// IDs). Any app is the user's to rule explicitly, browsers, terminals and
+/// OpenCode included; only automatic offers skip general-purpose apps.
 fn eligible_apps(ui: &Ui) -> Vec<(String, String)> {
     let mut apps: Vec<(String, String)> = ui
         .modes
@@ -191,7 +192,7 @@ fn eligible_apps(ui: &Ui) -> Vec<(String, String)> {
         .iter()
         .filter_map(|app| {
             let id = app.bundle_id.as_deref()?.trim();
-            if id.is_empty() || policy::is_general_app(id) {
+            if id.is_empty() {
                 return None;
             }
             Some((id.to_owned(), app.name.clone()))
@@ -552,12 +553,15 @@ fn target_display(ui: &Ui, target: &str) -> (&'static rune::Icon, String) {
 fn update_rule_target(ui: &mut Ui, kind: RuleKind, key: String, target: String) {
     ui.update(|settings| {
         settings.capture.routing.update(|config| {
+            // A scheme-prefixed duplicate of the same site goes, so only this rule remains.
+            let mut next = config.without_rule(kind, &key);
             let map = match kind {
-                RuleKind::Site => &mut config.sites,
-                RuleKind::Terminal => &mut config.terminals,
-                RuleKind::App => &mut config.apps,
+                RuleKind::Site => &mut next.sites,
+                RuleKind::Terminal => &mut next.terminals,
+                RuleKind::App => &mut next.apps,
             };
             map.insert(key, target);
+            *config = next;
         });
     });
 }
@@ -567,12 +571,7 @@ fn remove_rule(ui: &mut Ui, kind: RuleKind, key: String) {
     close_picker(ui);
     ui.update(|settings| {
         settings.capture.routing.update(|config| {
-            let map = match kind {
-                RuleKind::Site => &mut config.sites,
-                RuleKind::Terminal => &mut config.terminals,
-                RuleKind::App => &mut config.apps,
-            };
-            map.remove(&key);
+            *config = config.without_rule(kind, &key);
         });
     });
 }
@@ -1003,7 +1002,7 @@ fn rules_view(ui: &Ui, p: Paint, menus: &mut Vec<El>) -> Vec<El> {
             .map(|(index, entry)| rule_row(ui, p, index, entry, menus).into())
             .collect()
     };
-    sections.push(modal_section_with(p, "rules", tr("Rules"), add, rows));
+    sections.push(section_with(p, "rules", tr("Rules"), add, rows));
     if !ui.routing.jev_available {
         sections.push(
             note(
@@ -1377,18 +1376,62 @@ mod tests {
             Some("~/code/acme-web")
         );
 
-        // General-purpose app is rejected with a validation error.
+        // Any app can be ruled explicitly, a browser included.
         begin_add(&mut ui);
         ui.routing.kind = 2;
         ui.routing.selected_app = Some("com.apple.Safari".into());
         ui.routing.to_kind = 0;
         ui.routing.selected_session = Some("ses_acme".into());
         save_new_rule(&mut ui);
-        assert!(ui.routing.adding);
-        assert!(ui.routing.error.is_some());
+        assert!(!ui.routing.adding);
+        assert_eq!(
+            ui.settings
+                .capture
+                .routing
+                .config()
+                .apps
+                .get("com.apple.Safari")
+                .map(String::as_str),
+            Some("ses_acme")
+        );
 
-        // Non-general app succeeds.
+        // A key that isn't a bundle ID is still refused.
+        begin_add(&mut ui);
+        ui.routing.kind = 2;
+        ui.routing.selected_app = None;
+        ui.routing.prefix = TextEdit::new("not a bundle id");
+        ui.routing.to_kind = 0;
+        ui.routing.selected_session = Some("ses_acme".into());
+        save_new_rule(&mut ui);
+        assert!(ui.routing.adding);
+        assert!(
+            ui.routing.error.is_some(),
+            "a key with spaces isn't a bundle ID"
+        );
+
+        // Kit's own app succeeds too, as does OpenCode (Rune).
+        begin_add(&mut ui);
+        ui.routing.kind = 2;
+        ui.routing.selected_app = Some("anomaly.opencode-rune".into());
+        ui.routing.to_kind = 0;
+        ui.routing.selected_session = Some("ses_acme".into());
+        save_new_rule(&mut ui);
+        assert!(!ui.routing.adding);
+        assert_eq!(
+            ui.settings
+                .capture
+                .routing
+                .config()
+                .apps
+                .get("anomaly.opencode-rune")
+                .map(String::as_str),
+            Some("ses_acme")
+        );
+        begin_add(&mut ui);
+        ui.routing.kind = 2;
         ui.routing.selected_app = Some("anomaly.hex".into());
+        ui.routing.to_kind = 0;
+        ui.routing.selected_session = Some("ses_acme".into());
         save_new_rule(&mut ui);
         assert!(!ui.routing.adding);
         assert_eq!(
@@ -1431,6 +1474,8 @@ mod tests {
         remove_rule(&mut ui, RuleKind::Terminal, "~/code/acme-web".into());
         assert!(ui.settings.capture.routing.config().terminals.is_empty());
         remove_rule(&mut ui, RuleKind::App, "anomaly.hex".into());
+        remove_rule(&mut ui, RuleKind::App, "anomaly.opencode-rune".into());
+        remove_rule(&mut ui, RuleKind::App, "com.apple.Safari".into());
         assert!(ui.settings.capture.routing.config().apps.is_empty());
     }
 

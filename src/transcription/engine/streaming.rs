@@ -778,6 +778,8 @@ pub(super) fn drive_stream(
                 stream.raise_ignored_head(head);
             }
             Command::IgnoreHead { .. } => {}
+            // A running stream keeps the model warm.
+            Command::Prewarm => {}
             // Background work never interrupts a capture.
             Command::Background { work, .. } => work(None),
             // Nor does foreground work; it runs once the stream ends.
@@ -1111,7 +1113,7 @@ mod tests {
                 .finish_with(
                     Some(stream),
                     vec![0.1; 160],
-                    Box::new(|_, _| Ok(String::new())),
+                    Box::new(|_, _| Ok(String::new().into())),
                 )
                 .expect("finish queued");
             let id = match commands.try_recv() {

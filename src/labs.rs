@@ -178,6 +178,9 @@ static CAPS_LOCK_SLOW_BLINK: AtomicBool = AtomicBool::new(false);
 /// None while YOLO mode is off; an empty app list sends everywhere.
 static YOLO_MODE_APPS: RwLock<Option<Vec<String>>> = RwLock::new(None);
 
+/// None while Labs › Only my languages is off; otherwise the saved list.
+static AUTO_LANGUAGES: RwLock<Option<Vec<String>>> = RwLock::new(None);
+
 /// The words that start a voice prompt. An invalid saved phrase reads as the
 /// default.
 static VOICE_PROMPT_PHRASE: LazyLock<RwLock<String>> =
@@ -193,6 +196,10 @@ static STOP_PHRASE_TEXT: LazyLock<RwLock<String>> =
 static SIGNATURE_TEXT: LazyLock<RwLock<String>> =
     LazyLock::new(|| RwLock::new(crate::dictation::signature::DEFAULT_TEXT.to_owned()));
 
+/// Whether the signature ends the dictation's line ("see you soon x") instead
+/// of taking a line of its own.
+static SIGNATURE_SAME_LINE: AtomicBool = AtomicBool::new(false);
+
 /// The words Labs › Clipboard phrase replaces with the clipboard. An invalid
 /// saved phrase reads as the default.
 static CLIPBOARD_PHRASE_TEXT: LazyLock<RwLock<String>> =
@@ -207,6 +214,10 @@ static DICTATION_STYLE_CHOICE: LazyLock<RwLock<DictationStyle>> =
 /// `Feature::MeetingAudioSource` is on.
 static MEETING_AUDIO_SOURCE_CHOICE: LazyLock<RwLock<crate::meeting::audio_source::SourceChoice>> =
     LazyLock::new(|| RwLock::new(crate::meeting::audio_source::SourceChoice::All));
+
+/// The microphone Labs › Backup microphone records from, or System default
+/// while `None`.
+static BACKUP_MICROPHONE_DEVICE: RwLock<Option<String>> = RwLock::new(None);
 
 /// Normalized watched names or topics for Labs › Meeting radar.
 static MEETING_RADAR_TERMS: LazyLock<RwLock<Vec<String>>> =
@@ -348,13 +359,22 @@ fn store_all(settings: &LabsSettings) {
         .write()
         .unwrap_or_else(|error| error.into_inner()) =
         (settings.yolo_mode && reaches(Feature::YoloMode)).then(|| settings.yolo_mode_apps.clone());
+    *AUTO_LANGUAGES
+        .write()
+        .unwrap_or_else(|error| error.into_inner()) = (settings.only_my_languages
+        && reaches(Feature::OnlyMyLanguages))
+    .then(|| settings.auto_languages.clone());
     store_voice_prompt_phrase(&settings.voice_prompt_phrase);
     store_stop_phrase_text(&settings.stop_phrase_text);
     store_signature_text(&settings.signature_text);
+    SIGNATURE_SAME_LINE.store(settings.signature_same_line, Ordering::Release);
     store_clipboard_phrase_text(&settings.clipboard_phrase_text);
     store_dictation_style_choice(settings.dictation_style_choice);
     store_meeting_audio_source_choice(settings.meeting_audio_source_choice.clone());
     store_meeting_radar_terms(&settings.meeting_radar_terms);
+    *BACKUP_MICROPHONE_DEVICE
+        .write()
+        .unwrap_or_else(|error| error.into_inner()) = settings.backup_microphone_device.clone();
     for (slot, word) in BANK.iter().zip(bank.0) {
         slot.store(word, Ordering::Release);
     }
@@ -479,6 +499,7 @@ mod tests {
             "confirm-long-cancels",
             "meeting-indicator-display",
             "calendar-select-all",
+            "paste-last-picker",
         ] {
             let error = resolve(name, |_| true).unwrap_err().to_string();
             assert!(error.contains("graduated"), "{name}: {error}");
@@ -579,17 +600,37 @@ mod tests {
 
     #[test]
     fn the_developer_tools_are_dev_only() {
-        for feature in [Feature::VoiceFilter, Feature::PasteLastPicker] {
+        for feature in [
+            Feature::VoiceFilter,
+            Feature::VoiceRemote,
+            Feature::Translate,
+        ] {
             assert_eq!(feature.audience(), Audience::Dev, "{}", feature.name());
             assert!(resolve(feature.name(), |f| f.audience().reaches(false)).is_err());
         }
         let labs = LabsSettings {
-            paste_last_picker: true,
+            voice_remote: true,
+            translate: true,
             ..LabsSettings::default()
         };
-        assert!(
-            !encode_where(&labs, |f| f.audience().reaches(false)).is_on(Feature::PasteLastPicker)
-        );
+        let stable = encode_where(&labs, |f| f.audience().reaches(false));
+        assert!(!stable.is_on(Feature::VoiceRemote));
+        assert!(!stable.is_on(Feature::Translate));
+    }
+
+    #[test]
+    fn translate_is_a_dev_macos_lab_off_by_default() {
+        let feature = Feature::Translate;
+        assert_eq!(feature.name(), "translate");
+        assert_eq!(feature.settings_key(), "labs.translate");
+        assert_eq!(feature.group(), Group::Output);
+        assert_eq!(feature.audience(), Audience::Dev);
+        assert_eq!(feature.oses(), &[Os::Macos]);
+        assert_eq!(feature.added(), 20261214);
+        assert_eq!(feature.title(), "Translate");
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(Feature::from_name("translate"), Some(feature));
+        assert_eq!(Feature::for_settings_key("labs.translate"), Some(feature));
     }
 
     /// Stands in for a Dev feature in a stable build.
@@ -640,6 +681,91 @@ mod tests {
         assert!(!feature.on(&AppSettings::default()));
         assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
         assert_eq!(Feature::from_name("vocabulary-menu"), Some(feature));
+    }
+
+    #[test]
+    fn tech_words_is_an_output_lab_for_everyone_off_by_default() {
+        let feature = Feature::TechWords;
+        assert_eq!(feature.name(), "tech-words");
+        assert_eq!(feature.settings_key(), "labs.tech_words");
+        assert_eq!(feature.group(), Group::Output);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.added(), 20261210);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(feature.title(), "Tech terms");
+        assert_eq!(Feature::from_name("tech-words"), Some(feature));
+        assert_eq!(Feature::for_settings_key("labs.tech_words"), Some(feature));
+    }
+
+    #[test]
+    fn clean_up_italian_is_an_output_lab_for_everyone_off_by_default() {
+        let feature = Feature::ItalianCleanup;
+        assert_eq!(feature.name(), "italian-cleanup");
+        assert_eq!(feature.settings_key(), "labs.italian_cleanup");
+        assert_eq!(feature.group(), Group::Output);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos, Os::Windows, Os::Linux]);
+        assert_eq!(feature.added(), 20261210);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(feature.title(), "Clean up Italian");
+        assert_eq!(Feature::from_name("italian-cleanup"), Some(feature));
+        assert_eq!(
+            Feature::for_settings_key("labs.italian_cleanup"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn meeting_retranscribe_is_a_meetings_lab_for_everyone_off_by_default() {
+        let feature = Feature::MeetingRetranscribe;
+        assert_eq!(feature.name(), "meeting-retranscribe");
+        assert_eq!(feature.settings_key(), "labs.meeting_retranscribe");
+        assert_eq!(feature.group(), Group::Meetings);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos, Os::Windows, Os::Linux]);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(feature.title(), "Transcribe meetings again");
+        assert_eq!(
+            Feature::for_settings_key("labs.meeting_retranscribe"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn speaker_diarization_is_a_meetings_lab_for_everyone_on_every_os_off_by_default() {
+        let feature = Feature::SpeakerDiarization;
+        assert_eq!(feature.name(), "speaker-diarization");
+        assert_eq!(feature.settings_key(), "labs.speaker_diarization");
+        assert_eq!(feature.group(), Group::Meetings);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos, Os::Windows, Os::Linux]);
+        assert_eq!(feature.added(), 20261210);
+        assert!(!feature.on(&AppSettings::default()));
+        assert!(feature.on_this_os());
+        assert_eq!(feature.title(), "Speaker diarization");
+        assert_eq!(Feature::from_name("speaker-diarization"), Some(feature));
+        assert_eq!(
+            Feature::for_settings_key("labs.speaker_diarization"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn keep_cancelled_words_is_a_macos_history_lab_for_everyone_off_by_default() {
+        let feature = Feature::KeepCancelledWords;
+        assert_eq!(feature.name(), "keep-cancelled-words");
+        assert_eq!(feature.settings_key(), "labs.keep_cancelled_words");
+        assert_eq!(feature.group(), Group::History);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos]);
+        assert_eq!(feature.added(), 20261209);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(feature.title(), "Keep cancelled words");
+        assert_eq!(Feature::from_name("keep-cancelled-words"), Some(feature));
+        assert_eq!(
+            Feature::for_settings_key("labs.keep_cancelled_words"),
+            Some(feature)
+        );
     }
 
     #[test]
@@ -783,7 +909,42 @@ mod tests {
     }
 
     #[test]
-    fn the_keep_bluetooth_mic_warm_lab_is_a_macos_dictation_lab_off_by_default() {
+    fn the_dictation_mic_lab_is_a_macos_dictation_lab_off_by_default() {
+        let feature = Feature::DictationMic;
+        assert_eq!(feature.name(), "dictation-mic");
+        assert_eq!(feature.settings_key(), "labs.dictation_mic");
+        assert_eq!(feature.title(), "Pick the microphone from the CLI");
+        assert_eq!(feature.group(), Group::Dictation);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos]);
+        assert_eq!(feature.added(), 20261210);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(Feature::from_name("dictation-mic"), Some(feature));
+        assert_eq!(
+            Feature::for_settings_key("labs.dictation_mic"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn the_backup_microphone_lab_is_a_macos_dictation_lab_off_by_default() {
+        let feature = Feature::BackupMicrophone;
+        assert_eq!(feature.name(), "backup-microphone");
+        assert_eq!(feature.settings_key(), "labs.backup_microphone");
+        assert_eq!(feature.title(), "Backup microphone");
+        assert_eq!(feature.group(), Group::Dictation);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos]);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(AppSettings::default().labs.backup_microphone_device, None);
+        assert_eq!(
+            Feature::for_settings_key("labs.backup_microphone_device"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn the_keep_bluetooth_mic_warm_lab_is_a_macos_dictation_lab_on_by_default() {
         let feature = Feature::KeepBluetoothMicWarm;
         assert_eq!(feature.name(), "keep-bluetooth-mic-warm");
         assert_eq!(feature.settings_key(), "labs.keep_bluetooth_mic_warm");
@@ -792,7 +953,7 @@ mod tests {
         assert_eq!(feature.audience(), Audience::Everyone);
         assert_eq!(feature.oses(), &[Os::Macos]);
         assert_eq!(feature.added(), 20261203);
-        assert!(!feature.on(&AppSettings::default()));
+        assert!(feature.on(&AppSettings::default()));
         assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
         assert_eq!(Feature::from_name("keep-bluetooth-mic-warm"), Some(feature));
         assert_eq!(
@@ -802,7 +963,7 @@ mod tests {
     }
 
     #[test]
-    fn the_airpods_stereo_lab_is_a_macos_dictation_lab_off_by_default() {
+    fn the_airpods_stereo_lab_is_a_macos_dictation_lab_on_by_default() {
         let feature = Feature::AirpodsStereo;
         assert_eq!(feature.name(), "airpods-stereo");
         assert_eq!(feature.settings_key(), "labs.airpods_stereo");
@@ -811,11 +972,30 @@ mod tests {
         assert_eq!(feature.audience(), Audience::Everyone);
         assert_eq!(feature.oses(), &[Os::Macos]);
         assert_eq!(feature.added(), 20261204);
-        assert!(!feature.on(&AppSettings::default()));
+        assert!(feature.on(&AppSettings::default()));
         assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
         assert_eq!(Feature::from_name("airpods-stereo"), Some(feature));
         assert_eq!(
             Feature::for_settings_key("labs.airpods_stereo"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn the_paste_dictation_audio_lab_is_a_macos_output_lab_off_by_default() {
+        let feature = Feature::PasteDictationAudio;
+        assert_eq!(feature.name(), "paste-dictation-audio");
+        assert_eq!(feature.settings_key(), "labs.paste_dictation_audio");
+        assert_eq!(feature.title(), "Paste dictation audio");
+        assert_eq!(feature.group(), Group::Output);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos]);
+        assert_eq!(feature.added(), 20261212);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(feature.on_this_os(), cfg!(target_os = "macos"));
+        assert_eq!(Feature::from_name("paste-dictation-audio"), Some(feature));
+        assert_eq!(
+            Feature::for_settings_key("labs.paste_dictation_audio"),
             Some(feature)
         );
     }
@@ -840,18 +1020,56 @@ mod tests {
     }
 
     #[test]
-    fn the_cohere_spellings_lab_is_a_dictation_lab_on_every_os_off_by_default() {
-        let feature = Feature::CohereSpellings;
-        assert_eq!(feature.name(), "cohere-spellings");
-        assert_eq!(feature.settings_key(), "labs.cohere_spellings");
-        assert_eq!(feature.title(), "Vocabulary for Cohere 2");
+    fn the_vocabulary_spellings_lab_is_a_dictation_lab_on_every_os_off_by_default() {
+        let feature = Feature::VocabularySpellings;
+        assert_eq!(feature.name(), "vocabulary-spellings");
+        assert_eq!(feature.settings_key(), "labs.vocabulary_spellings");
+        assert_eq!(feature.title(), "Misheard as for every model");
         assert_eq!(feature.group(), Group::Dictation);
         assert_eq!(feature.audience(), Audience::Everyone);
         assert_eq!(feature.oses(), &[Os::Macos, Os::Windows, Os::Linux]);
         assert!(!feature.on(&AppSettings::default()));
         assert!(feature.on_this_os());
         assert_eq!(
-            Feature::for_settings_key("labs.cohere_spellings"),
+            Feature::for_settings_key("labs.vocabulary_spellings"),
+            Some(feature)
+        );
+        // Saved under the key it first shipped as, it still loads on.
+        let saved: crate::app_settings::LabsSettings =
+            serde_json::from_str(r#"{"cohere_spellings": true}"#).unwrap();
+        assert!(saved.vocabulary_spellings);
+    }
+
+    #[test]
+    fn the_sound_alike_vocabulary_lab_is_a_dictation_lab_on_every_os_off_by_default() {
+        let feature = Feature::SoundAlikeVocabulary;
+        assert_eq!(feature.name(), "sound-alike-vocabulary");
+        assert_eq!(feature.settings_key(), "labs.sound_alike_vocabulary");
+        assert_eq!(feature.title(), "Sound-alike vocabulary");
+        assert_eq!(feature.group(), Group::Dictation);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos, Os::Windows, Os::Linux]);
+        assert!(!feature.on(&AppSettings::default()));
+        assert_eq!(
+            Feature::for_settings_key("labs.sound_alike_vocabulary"),
+            Some(feature)
+        );
+    }
+
+    #[test]
+    fn the_only_my_languages_lab_is_a_models_lab_on_every_os_off_by_default() {
+        let feature = Feature::OnlyMyLanguages;
+        assert_eq!(feature.name(), "only-my-languages");
+        assert_eq!(feature.settings_key(), "labs.only_my_languages");
+        assert_eq!(feature.title(), "Only my languages");
+        assert_eq!(feature.group(), Group::Models);
+        assert_eq!(feature.audience(), Audience::Everyone);
+        assert_eq!(feature.oses(), &[Os::Macos, Os::Windows, Os::Linux]);
+        let settings = AppSettings::default();
+        assert!(!feature.on(&settings));
+        assert!(settings.labs.auto_languages.is_empty());
+        assert_eq!(
+            Feature::for_settings_key("labs.auto_languages"),
             Some(feature)
         );
     }
@@ -1104,6 +1322,7 @@ mod tests {
             "screenshots.max_resolution",
             "screenshots.frame_rate",
             "screenshots.quality",
+            "screenshots.record_codec",
             "screenshots.export_size",
             "screenshots.export_folder",
             "screenshots.record_kind",

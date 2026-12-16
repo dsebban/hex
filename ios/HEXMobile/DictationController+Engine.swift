@@ -42,7 +42,7 @@ extension DictationController {
     /// Otherwise Hex gets ready with the engine it uses without it, and the download or a
     /// first load runs beside it (`syncMultilingualParakeet`). With the experiment turned
     /// off, it only deletes a download turning it off left mid-way.
-    /// Settings › Labs › 14-language speech model at launch: takes precedence when enabled,
+    /// Settings › Labs › Hebrew speech model at launch: takes precedence when enabled,
     /// installed, compiled, and language-compatible. Otherwise the usual engine prepares while
     /// any download or first load runs beside it.
     private func prepareCohereNanoAtLaunch() -> Bool {
@@ -94,13 +94,14 @@ extension DictationController {
             return
         } else {
             CohereNanoDownload.shared.fail(
-                String(localized: "Not enough memory for the 14-language speech model. Hex is using its usual model.")
+                String(localized: "Not enough memory for the Hebrew speech model. Hex is using its usual model.")
             )
         }
     }
 
     func cohereNanoLoaded() {
         CohereNanoDownload.shared.settle()
+        CohereNanoUpdater.checkOnce()
     }
 
     func cohereNanoFailedToLoad(_ error: Error) {
@@ -333,7 +334,7 @@ extension DictationController {
     }
 
     static func defaultTranscriber() async -> any LocalTranscribing {
-        // Settings › Labs › 14-language speech model takes precedence while enabled and ready.
+        // Settings › Labs › Hebrew speech model takes precedence while enabled and ready.
         if let choice = CohereNanoTranscriber.chosenLanguage(),
            CohereNanoModelStore.isInstalled(),
            CohereNanoTranscriber.isCompiled {
@@ -424,7 +425,7 @@ extension DictationController {
             return String(localized: "Not enough memory for the speech model. Hex is using Apple's on-device speech recognition.")
         }
         if (error as? CohereNanoTranscriber.TranscriberError) == .notEnoughMemory {
-            return String(localized: "Not enough memory for the 14-language speech model. Hex is using its usual model.")
+            return String(localized: "Not enough memory for the Hebrew speech model. Hex is using its usual model.")
         }
         if (error as? ParakeetUltraTranscriber.TranscriberError) == .notEnoughMemory {
             return String(localized: "Not enough memory for the multilingual model. Hex is using its usual model.")

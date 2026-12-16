@@ -421,9 +421,8 @@ impl Row {
             Row::PauseHex => pause_title(false),
             Row::Annotate => annotate_title(false),
             #[cfg(hex_capture)]
-            Row::PasteLast if crate::paste::recent::enabled() => {
-                label("Paste Last", tr("Paste last"))
-            }
+            Row::PasteLast => label("Paste Last", tr("Paste last")),
+            #[cfg(not(hex_capture))]
             Row::PasteLast => label("Paste Last Dictation", tr("Paste last dictation")),
             Row::CopyLastDictationAudio => {
                 label("Copy Last Dictation Audio", tr("Copy last dictation audio"))
@@ -542,7 +541,6 @@ fn paste_last_key(binding: Option<&HotkeyBinding>) -> Option<KeyEquivalent> {
         (shortcut.option.is_some(), NSEventModifierFlags::Option),
         (shortcut.shift.is_some(), NSEventModifierFlags::Shift),
         (shortcut.command.is_some(), NSEventModifierFlags::Command),
-        (shortcut.function, NSEventModifierFlags::Function),
     ] {
         if held {
             modifiers |= flag;
@@ -1605,7 +1603,7 @@ mod tests {
                 "Start Dictation".into(),
                 "Pause Hex".into(),
                 "Annotate".into(),
-                "Paste Last Dictation".into(),
+                "Paste Last".into(),
                 "Copy Last Dictation Audio".into(),
                 "Copy Recent Dictation".into(),
                 "Copy Last Meeting Transcript".into(),
@@ -1650,6 +1648,12 @@ mod tests {
             ..HotkeyBinding::paste_last_default()
         };
         assert_eq!(paste_last_key(Some(&modifier_only)), None);
+        let mut with_fn = HotkeyBinding::paste_last_default();
+        with_fn.modifiers.function = true;
+        assert_eq!(
+            paste_last_key(Some(&with_fn)).unwrap().modifiers,
+            NSEventModifierFlags::Option | NSEventModifierFlags::Shift
+        );
         assert_eq!(menu_key("F12").as_deref(), Some("\u{F70F}"));
         assert_eq!(menu_key("Space").as_deref(), Some(" "));
         assert_eq!(menu_key(","), Some(",".into()));

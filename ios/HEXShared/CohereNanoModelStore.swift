@@ -3,13 +3,13 @@ import Foundation
 import os
 #endif
 
-/// Settings › Labs › 14-language speech model store: one pinned release asset holding pre-quantized
+/// Settings › Labs › Hebrew speech model store: one pinned release asset holding pre-quantized
 /// 35 s `int8_pc` Core ML encoder and external-embedding decoder bundles (100% Neural Engine,
 /// Apache-2.0, 14 languages + auto-LID). Downloaded and compiled in `HEXMobile` only
 /// (`CohereNanoDownload`); `HEXKeyboard` loads what is in the App Group without making network
 /// requests or compiling packages.
 nonisolated enum CohereNanoModelStore {
-    struct Release: Equatable, Sendable {
+    struct Release: Equatable, Sendable, Codable {
         let tag: String
         let asset: String
         let bytes: Int64
@@ -22,25 +22,49 @@ nonisolated enum CohereNanoModelStore {
                 return url
             }
             #endif
-            return URL(string: "https://github.com/anomalyco/hex/releases/download/\(tag)/\(asset)")!
+            return URL(string: "https://huggingface.co/\(CohereNanoModelStore.updateRepo)/resolve/main/production/\(asset)")!
         }
+
+        /// One folder per release, so a new model installs beside the one in use.
+        var folderName: String { "cohere-nano-" + tag.replacingOccurrences(of: "ios-cohere-nano-", with: "") }
 
         var compiledEncoderName: String { "CohereNanoEncoder.\(sha256.prefix(16)).mlmodelc" }
         var compiledDecoderName: String { "CohereNanoDecoder.\(sha256.prefix(16)).mlmodelc" }
     }
 
-    static let release = Release(
-        tag: "ios-cohere-nano-v1",
-        asset: "CohereTranscribe2Nano-v1-int8.zip",
-        bytes: 417_967_250,
-        sha256: "4bfe3d3d008bb4637cd9124ebf4f4c1548b7bc7c7a83ed23cf5c557ac170ca76"
+    /// Private Hugging Face repo whose `production/` folder holds the model the app runs.
+    static let updateRepo = "danielsiv/hex-nano-ios"
+    static let activeReleaseKey = "hexHebrew.activeRelease"
+
+    /// The model built into this app.
+    static let bundledRelease = Release(
+        tag: "ios-cohere-nano-hexv4",
+        asset: "CohereTranscribe2Nano-hexv4-int8.zip",
+        bytes: 420_725_343,
+        sha256: "10149d03d91a25057587ae954ebd57e24550c5ee4a790c9763a3da4ede3e7b96"
     )
 
-    static let folderName = "cohere-nano-v1"
+    /// The installed model to run: the last one `CohereNanoUpdater` installed from `production/`,
+    /// or the built-in one. Shared through the App Group so the keyboard loads the same model.
+    static var release: Release {
+        guard let data = KeyboardBridge.sharedDefaults?.data(forKey: activeReleaseKey),
+              let active = try? JSONDecoder().decode(Release.self, from: data) else {
+            return bundledRelease
+        }
+        return active
+    }
+
+    static func setActive(_ release: Release) {
+        KeyboardBridge.sharedDefaults?.set(try? JSONEncoder().encode(release), forKey: activeReleaseKey)
+    }
+
+    static var folderName: String { release.folderName }
     static let encoderPackageName = "CohereNanoEncoder.mlpackage"
     static let decoderPackageName = "CohereNanoDecoder.mlpackage"
-    static let embedTokensName = "embed_tokens_16384x1024_i8.bin"
-    static let embedScalesName = "embed_scales_16384_f16.bin"
+    /// Decoder vocabulary: 16,384 stock tokens plus 1,500 Hebrew tokens appended by Hex V4.
+    static let vocabSize = 17_884
+    static let embedTokensName = "embed_tokens_\(vocabSize)x1024_i8.bin"
+    static let embedScalesName = "embed_scales_\(vocabSize)_f16.bin"
     static let ropeCosName = "dec_rope_cos_256x128_f16.bin"
     static let ropeSinName = "dec_rope_sin_256x128_f16.bin"
     static let melFiltersName = "mel_filters_128x257_f32.bin"
@@ -215,10 +239,11 @@ nonisolated enum CohereNanoModelStore {
     }
 }
 
-/// Settings › Labs › 14-language speech model preferences in the shared App Group so both
+/// Settings › Labs › Hebrew speech model preferences in the shared App Group so both
 /// `HEXMobile` and `HEXKeyboard` read them. **OFF by default.**
 nonisolated struct CohereNanoSettings {
-    static let enabledKey = "experiments.cohereNano"
+    // A new key so this build starts on even where the stock Labs switch was left off.
+    static let enabledKey = "experiments.cohereNano.hexHebrew"
     static let keyboardStateKey = "experiments.cohereNano.keyboardState"
     static let keyboardStateAtKey = "experiments.cohereNano.keyboardStateAt"
     static let keyboardNoteKey = "experiments.cohereNano.keyboardNote"
@@ -235,6 +260,9 @@ nonisolated struct CohereNanoSettings {
         "en": 62,
         "es": 169,
         "fr": 69,
+        // Hex V4 is trained on Hebrew; `iw` is the legacy code some locales still report.
+        "he": 83,
+        "iw": 83,
         "it": 97,
         "ja": 98,
         "ko": 110,
@@ -259,9 +287,9 @@ nonisolated struct CohereNanoSettings {
         self.defaults = defaults
     }
 
-    /// Opt-in Labs switch — always `false` until turned on by the user.
+    /// Hex Hebrew: on unless the user turns it off.
     var isEnabled: Bool {
-        get { defaults?.bool(forKey: Self.enabledKey) ?? false }
+        get { defaults.map { $0.object(forKey: Self.enabledKey) as? Bool ?? true } ?? false }
         nonmutating set { defaults?.set(newValue, forKey: Self.enabledKey) }
     }
 
@@ -317,8 +345,9 @@ nonisolated struct CohereNanoSettings {
         preferred: [String] = Locale.preferredLanguages
     ) -> (identifier: String, tokenID: Int32)? {
         if let picked = settings.dictationLanguage {
-            guard let tokenID = tokenID(for: picked) else { return nil }
-            return (picked, tokenID)
+            guard tokenID(for: picked) != nil else { return nil }
+            // Hex Hebrew always auto-detects, so Hebrew and English switch mid-dictation.
+            return (picked, autoLanguageTokenID)
         }
         let effective = settings.effectiveDictationLanguage ?? preferred.first ?? "en-US"
         return (effective, autoLanguageTokenID)

@@ -490,7 +490,9 @@ final class AutocorrectEngine {
         let lower = word.lowercased()
         suppressedInSession.insert(lower)
         let isKnown = lower.count == 2 && isKnownTwoLetterForKeep(lower)
-        if learnedWords.recordExplicitKeep(word, isKnown: isKnown) {
+        // "its" kept over "it's" stays for this session; for good it only leans the choice
+        // (`TypingLearning.apostropheLean`), since you mean "it's" in other sentences.
+        if TypingLearning.apostropheKey(lower) == nil, learnedWords.recordExplicitKeep(word, isKnown: isKnown) {
             userWordsRevision += 1
             partner?.userWordsRevision += 1
         }
@@ -1124,6 +1126,8 @@ final class AutocorrectEngine {
             return addsCapitals ? nounCapitalised(for: token, typed: token) : nil
         }
 
+        // German ä/ö/ü typed as ae/oe/ue, the umlaut form a word (`umlautDigraphFix`).
+        if let umlauts = umlautDigraphFix(for: token) { return umlauts }
         // Spatial autocorrect, when on, decides alone: your taps, the word before, and a margin.
         if let decision = decoderDecision(for: token) {
             if let replacement = decision.replacement, mayOffer(replacement, replacing: token) {

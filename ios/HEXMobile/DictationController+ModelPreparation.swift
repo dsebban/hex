@@ -11,7 +11,7 @@ extension DictationController {
     /// ended Hex gets another try. English: the download stops (deleted unless complete, so a
     /// switch back needs none), and Hex prepares the engine it picks without it if Ultra was
     /// the one dictating (now, or once the dictation in flight is done).
-    /// Settings › Labs › 14-language speech model toggled, retried, or removed. Keeps the user's
+    /// Settings › Labs › Hebrew speech model toggled, retried, or removed. Keeps the user's
     /// current engine dictating while downloading or compiling; unloads cleanly when turned off or
     /// removed while active.
     func cohereNanoChanged() {
@@ -81,6 +81,7 @@ extension DictationController {
     /// `fallbacksLeft` bounds how often Automatic moves on to another language after one
     /// whose model won't install here; each move sets a language aside, so it can't loop.
     func prepareModel(fallbacksLeft: Int = 2, candidate preset: (any LocalTranscribing)? = nil) {
+        preparedEngineSettings = engineSettings()
         modelPrepGeneration &+= 1
         let prepGen = modelPrepGeneration
         // The preparation this replaces may still be inside a Speech call: cancel it so its work
@@ -255,7 +256,7 @@ extension DictationController {
         guard phase != .preparingModel else { return }
         modelPrepGeneration &+= 1
         let prepGen = modelPrepGeneration
-        let backgroundTime = BackgroundTime("Prepare the 14-language speech model")
+        let backgroundTime = BackgroundTime("Prepare the Hebrew speech model")
         Task {
             defer { backgroundTime.end() }
             let candidate = CohereNanoTranscriber(language: language, tokenID: tokenID)
@@ -336,9 +337,28 @@ extension DictationController {
         automaticallyWarmIfNeeded()
         multilingualDownload.appBecameActive()
         keepOnlyThePickedSpeechModel()
+        followEngineSettings()
         guard preparationFailedInBackground else { return }
         preparationFailedInBackground = false
         if case .failed = phase, !isModelReady {
+            prepareModel()
+        }
+    }
+
+    /// Back in front: a dictation language or engine switch written to the App Group while
+    /// Hex wasn't following it (the keyboard's language switch outside a warm session, or a
+    /// launch before the iPhone's first unlock, which reads every App Group switch as off) gets
+    /// the engine it picks now. Before, only a change in Hex's own Settings did: Automatic kept
+    /// an English reading of German until the language was switched away and back.
+    func followEngineSettings() {
+        followDictationLanguageSetting()
+        guard let prepared = preparedEngineSettings, prepared != engineSettings() else { return }
+        switch phase {
+        case .recording, .transcribing, .requestingPermission:
+            pendingLanguagePreparation = true
+        case .preparingModel, .modelRequired:
+            break
+        case .ready, .failed:
             prepareModel()
         }
     }

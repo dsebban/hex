@@ -98,7 +98,9 @@ use drawing::end_stroke;
 use drawing::ink_points;
 #[cfg(target_os = "linux")]
 pub use drawing::{InkSpace, draw, pen_button};
-pub use drawing::{KeyUp, annotate_key_down, annotate_key_up, drawing, exit_drawing, toggle_pen};
+pub use drawing::{
+    KeyUp, annotate_key_down, annotate_key_up, drawing, exit_drawing, pen_on, toggle_pen,
+};
 #[cfg(test)]
 use outcomes::Feed;
 #[cfg(target_os = "macos")]
@@ -117,13 +119,13 @@ use handoff::{HandOff, copy_bundle, spawn_hand_off};
 pub use own_windows::DIM_WINDOWS;
 #[cfg(target_os = "macos")]
 use own_windows::OwnWindowIds;
-#[cfg(target_os = "linux")]
-pub use own_windows::capsule_pill;
 use own_windows::{CapsulePill, OWN_WINDOWS, own_windows_of};
 pub use own_windows::{
     DisplaySpace, OwnWindow, allow_own_window_in_capture, display_space_at, exclude_window,
     own_windows_recorded, pixels_per_point, record_own_windows, set_capsule_pill,
 };
+#[cfg(target_os = "linux")]
+pub use own_windows::{capsule_margin, capsule_pill, set_capsule_margin};
 #[cfg(test)]
 use own_windows::{on_pill, panel_origin};
 
@@ -201,6 +203,9 @@ const SAMPLE_RATE: u32 = 16_000;
 const MAX_CAPTURE: Duration = Duration::from_secs(8 * 60 * 60);
 /// How long shutdown waits for capture threads, inside the quit deadline.
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(2);
+/// The least grace a later shutdown join still gets after an earlier one used
+/// the deadline, so a slow thread can't make the next join's warning a lie.
+const RETENTION_GRACE: Duration = Duration::from_millis(250);
 /// Captures being written at once: the one finishing plus those queued
 /// behind it. A start beyond this is refused.
 const MAX_FINISHING: usize = 2;
@@ -1400,8 +1405,12 @@ impl CaptureHost {
             routes.stop(deadline);
         }
         if let Some((nudge, retention)) = self.retention.take() {
+            // Dropping the nudge disconnects the thread at once. Give it a
+            // floor of grace: an earlier join that ran out the deadline must
+            // not turn its clean exit into a false "did not stop in time".
             drop(nudge);
-            join_by(retention, deadline, "capture-retention");
+            let grace = deadline.max(Instant::now() + RETENTION_GRACE);
+            join_by(retention, grace, "capture-retention");
         }
         lock(&self.outcomes).retire();
     }
@@ -2905,24 +2914,28 @@ mod tests {
 
     #[test]
     fn a_screenshots_recording_follows_its_settings_and_a_capture_stays_compact() {
+        use crate::app_settings::RecordingCodec;
         use crate::app_settings::{MaxResolution, RecordingQuality, ScreenshotSettings};
-        use scrawl_capture::capture::MovieSize;
+        use scrawl_capture::capture::{MovieCodec, MovieSize};
         let defaults = ScreenshotSettings::default();
+        // Retina pixels at 60 fps in H.264, which plays wherever it is dropped.
         assert_eq!(
             movie_for(true, &defaults),
             MovieQuality::Full(MovieSize {
                 one_x: false,
                 long_edge: None,
-                fps: 30,
+                fps: 60,
                 quality: 70,
+                codec: MovieCodec::H264,
                 system_audio: false,
             })
         );
         let full = ScreenshotSettings {
             scale_to_1x: true,
             max_resolution: MaxResolution::P1080,
-            frame_rate: 60,
+            frame_rate: 30,
             quality: RecordingQuality::Low,
+            record_codec: RecordingCodec::Hevc,
             ..defaults.clone()
         };
         assert_eq!(
@@ -2930,8 +2943,9 @@ mod tests {
             MovieQuality::Full(MovieSize {
                 one_x: true,
                 long_edge: Some(1920),
-                fps: 60,
+                fps: 30,
                 quality: 30,
+                codec: MovieCodec::Hevc,
                 system_audio: false,
             })
         );

@@ -105,6 +105,8 @@ struct ContentView: View {
             case .background:
                 keyboardCheckWasInBackground = true
             case .active:
+                // The keyboard's dictations since the app last ran.
+                DictationMetrics.sendPending()
                 // Only after a real background trip: an alert, Face ID or Control Center goes
                 // inactive and back without suspending anything, and launch starts active. The
                 // app's own preparation resumes in HEXMobileApp, which tracks it the same way.
@@ -179,7 +181,7 @@ struct ContentView: View {
     private var standaloneView: some View {
         NavigationStack(path: $settingsPath) {
             homeView
-                .navigationTitle("Hex")
+                .navigationTitle("Hex Hebrew")
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: SettingsPage.self) { page in
                     settingsPage(page)
@@ -478,6 +480,8 @@ struct ContentView: View {
         switch page {
         case .dictation:
             DictationSettingsPage(dictation: dictation, opensAtSpeechModel: dictationOpensAtSpeechModel)
+        case .history:
+            DictationHistoryView(dictation: dictation)
         case .keyboard:
             KeyboardSettingsPage(
                 fullAccessOn: setupMonitor.fullAccessOn,
@@ -504,7 +508,7 @@ struct ContentView: View {
                 color: showRecordingPill ? HexTheme.warmPearl : HexTheme.textBase
             )
 
-            Text("Hex")
+            Text("Hex Hebrew")
                 .font(.title3.weight(.semibold))
                 .tracking(-0.2)
                 .foregroundStyle(HexTheme.textBase)
@@ -770,7 +774,7 @@ struct ContentView: View {
                             color: showRecordingControls ? HexTheme.warmPearl : HexTheme.textBase
                         )
 
-                        Text("Hex")
+                        Text("Hex Hebrew")
                             .font(.title3.weight(.semibold))
                             .tracking(-0.2)
                             .foregroundStyle(HexTheme.textBase)

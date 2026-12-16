@@ -8,12 +8,19 @@
 //! order on one thread, because a live stream holds the model's compute lease.
 
 use std::collections::VecDeque;
+mod held_model;
+mod model_lease;
 pub(crate) mod pause_casing;
 mod pause_chunks;
+mod pause_seams;
 mod slot;
 mod streaming;
 mod yielding;
 
+pub(crate) use held_model::{
+    HeldModel, held, timestamp_level, transcribe_clip, transcribe_clip_timed,
+};
+pub(crate) use model_lease::{dictation_transcribing, wait_for_dictation_transcription};
 pub use pause_chunks::PauseChunks;
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) use pause_chunks::trim_leading_silence;
@@ -49,8 +56,9 @@ fn model_id(model: &Model) -> Option<crate::transcription::models::Transcription
     }
 }
 
-/// Transcribes a complete 16 kHz clip offline on the engine thread.
-pub(crate) type Offline = Box<dyn FnOnce(&mut Model, Vec<f32>) -> Result<String, String> + Send>;
+/// Transcribes a complete 16 kHz clip offline, with any language the model heard.
+pub(crate) type Offline =
+    Box<dyn FnOnce(&mut Model, Vec<f32>) -> Result<crate::transcription::Heard, String> + Send>;
 
 /// Low-priority work on the model, such as a meeting chunk. It receives
 /// `None` instead of the model when dictation claimed the engine first.
@@ -170,6 +178,11 @@ pub(crate) enum Command {
         stream: u64,
         reply: SyncSender<Result<String, String>>,
     },
+    /// A dictation began: an idle loaded model runs a short warm-up on
+    /// silence, so its weights are back on the device before the clip
+    /// arrives (#3718). A parked model stays parked, and a model that ran
+    /// recently skips it.
+    Prewarm,
     /// Work that needs the model itself, such as loading or switching it.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Run(Box<dyn FnOnce(&mut Model) + Send>),
@@ -268,6 +281,8 @@ enum Reply {
 pub struct Transcribed {
     pub model: Option<crate::transcription::models::TranscriptionModelId>,
     pub text: String,
+    /// The language every piece of the clip was heard in; none for a stream.
+    pub language: Option<String>,
     pub source: Source,
     /// Time from the finish request to the final text.
     pub finish_ms: u64,
@@ -337,6 +352,9 @@ pub struct TranscriptionEngine {
     /// each stream begins: Labs › Live text, or a
     /// [`crate::dictation::live_text::Demand`].
     live_text: fn() -> bool,
+    /// Whether a dictation's start warms an idle model; tests that read the
+    /// commands leave it off.
+    prewarms: bool,
     held: Held,
     /// Whether the worker is running a dictation stream or finish.
     dictating: Arc<AtomicBool>,
@@ -495,6 +513,7 @@ impl TranscriptionEngine {
                     || crate::labs::stop_phrase()
                     || crate::dictation::live_text::demanded()
             },
+            prewarms: true,
             held,
             dictating,
             next_stream: AtomicU64::new(0),
@@ -514,6 +533,7 @@ impl TranscriptionEngine {
             stalled: Arc::default(),
             requests: Arc::default(),
             live_text: || false,
+            prewarms: false,
             held: Held::new(Mutex::new(HeldState::Loaded {
                 selection: None,
                 backend: None,
@@ -552,9 +572,23 @@ impl TranscriptionEngine {
         (engine, receiver)
     }
 
+    /// Marks dictation as holding the model, as a live stream or a finish
+    /// does, for a capture's words to wait on (the macOS capture path).
+    #[cfg(all(test, target_os = "macos"))]
+    pub(crate) fn set_dictating_for_test(&self, dictating: bool) {
+        self.dictating.store(dictating, Ordering::Release);
+    }
+
     #[cfg(test)]
     fn with_deadlines(mut self, deadlines: Deadlines) -> Self {
         self.deadlines = deadlines;
+        self
+    }
+
+    /// Sends [`Command::Prewarm`] as a running engine does.
+    #[cfg(test)]
+    pub(crate) fn with_prewarm(mut self) -> Self {
+        self.prewarms = true;
         self
     }
 
@@ -694,7 +728,7 @@ impl TranscriptionEngine {
                 let clip =
                     padded_whole_clip(clip, crate::labs::skip_pauses(), Some(model.model_id()));
                 model
-                    .transcribe(&clip)
+                    .transcribe_with_language(&clip)
                     .map_err(|error| format!("{error:#}"))
             }),
         )
@@ -794,6 +828,34 @@ impl TranscriptionEngine {
     pub fn run(&self, work: impl FnOnce(&mut Model) + Send + 'static) -> Result<()> {
         self.commands
             .send(Command::Run(Box::new(work)))
+            .map_err(|_| eyre!("transcription engine stopped"))
+    }
+
+    /// Warms an idle loaded model before a dictation's audio reaches it; see
+    /// [`Command::Prewarm`]. Commands sent after it run once it is done.
+    pub fn prewarm(&self) {
+        if self.prewarms {
+            let _ = self.commands.send(Command::Prewarm);
+        }
+    }
+
+    /// Runs `work` with the model on the engine thread and waits for its
+    /// result. Preparation proves a selection loads through the one thread
+    /// that owns the dictation model, so the listener's later reload finds
+    /// that model already active instead of loading it a second time.
+    #[cfg(target_os = "macos")]
+    pub fn run_and_wait<R: Send + 'static>(
+        &self,
+        work: impl FnOnce(&mut Model) -> R + Send + 'static,
+    ) -> Result<R> {
+        let (reply, receiver) = mpsc::sync_channel(1);
+        self.commands
+            .send(Command::Run(Box::new(move |model| {
+                let _ = reply.send(work(model));
+            })))
+            .map_err(|_| eyre!("transcription engine stopped"))?;
+        receiver
+            .recv()
             .map_err(|_| eyre!("transcription engine stopped"))
     }
 
@@ -990,54 +1052,6 @@ pub(crate) fn dictation_busy() -> bool {
             .is_some_and(|engine| engine.dictating.load(Ordering::Acquire))
 }
 
-/// A model the engine can hold: the GGUF transcriber on macOS, the one local
-/// GGUF model on Linux and Windows.
-#[cfg(target_os = "macos")]
-pub(crate) type HeldModel = crate::transcription::Transcriber;
-#[cfg(not(target_os = "macos"))]
-pub(crate) type HeldModel = crate::transcription::local_transcriber::LocalTranscriber;
-
-/// The engine's model when it is the GGUF `selection`, never loading or
-/// switching one.
-pub(crate) fn held<'a>(
-    model: &'a mut Model,
-    selection: &crate::transcription::models::TranscriptionSelection,
-) -> Option<&'a mut HeldModel> {
-    #[cfg(target_os = "macos")]
-    let model = model
-        .active()
-        .filter(|model| matches!(model, crate::transcription::Transcriber::Gguf(_)))?;
-    model.matches_selection(selection).then_some(model)
-}
-
-/// Transcribes a complete 16 kHz clip with a held model, padded as a
-/// dictation's clip is.
-pub(crate) fn transcribe_clip(model: &mut HeldModel, samples: Vec<f32>) -> Result<String> {
-    #[cfg(target_os = "macos")]
-    return model.transcribe(samples);
-    #[cfg(not(target_os = "macos"))]
-    model.transcribe_clip(samples)
-}
-
-/// Transcribes a complete 16 kHz clip with a held model and its own native
-/// timings, never estimated ones.
-pub(crate) fn transcribe_clip_timed(
-    model: &mut HeldModel,
-    samples: Vec<f32>,
-) -> Result<crate::transcription::transcript::Transcript, String> {
-    model
-        .transcribe_timed(samples)
-        .map_err(|error| format!("{error:#}"))
-}
-
-/// The finest native timings a held model gives. Dictation never asks; the
-/// local API answers `422` for a level the model cannot produce.
-pub(crate) fn timestamp_level(
-    model: &HeldModel,
-) -> crate::transcription::transcript::TimestampLevel {
-    model.timestamps()
-}
-
 /// A whole clip as a non-macOS dictation run transcribes it: long pauses cut
 /// first, then the minimum duration and the model's trailing silence, so a
 /// trailing pause cannot trim Unified English's closing context (#1629).
@@ -1211,6 +1225,16 @@ impl Worker {
                         if model.active().is_some() {
                             self.slot = ModelSlot::loaded(model);
                         }
+                    }
+                }
+                Command::Prewarm => {
+                    if let Some(model) = self.slot.model_mut()
+                        && let Err(error) = model.prewarm()
+                    {
+                        tracing::warn!(
+                            error = format!("{error:#}"),
+                            "could not prewarm the idle speech model"
+                        );
                     }
                 }
                 #[cfg(not(target_os = "macos"))]
@@ -1441,6 +1465,7 @@ impl Worker {
                     Ok(text) => job.finish(Ok(Transcribed {
                         model: model_id(model),
                         text,
+                        language: None,
                         source: Source::Stream,
                         finish_ms: started.elapsed().as_millis() as u64,
                     })),
@@ -1520,9 +1545,10 @@ impl Worker {
         let result = crate::transcription::gguf_session::with_job_cancel(&job.cancel, || {
             offline(model, clip)
         })
-        .map(|text| Transcribed {
+        .map(|heard| Transcribed {
             model: model_id(model),
-            text: text.trim().to_string(),
+            text: heard.text.trim().to_string(),
+            language: heard.language,
             source,
             finish_ms: started.elapsed().as_millis() as u64,
         });
@@ -1578,7 +1604,7 @@ mod tests {
             .finish_with(
                 Some(finished),
                 vec![0.0; 7],
-                Box::new(|_, _| Ok(String::new())),
+                Box::new(|_, _| Ok(String::new().into())),
             )
             .unwrap();
         assert!(pending.stream_cancel.is_some());
@@ -1683,6 +1709,7 @@ mod tests {
         assert_eq!(fake.fed.len(), 8);
         job.finish(Ok(Transcribed {
             text: "streamed 8".into(),
+            language: None,
             source: Source::Stream,
             finish_ms: 0,
             model: None,
@@ -2317,7 +2344,7 @@ mod tests {
             .finish_with(
                 Some(stream),
                 clip.clone(),
-                Box::new(|_, _| Ok(String::new())),
+                Box::new(|_, _| Ok(String::new().into())),
             )
             .unwrap();
         let mut queued = commands.try_iter().collect::<Vec<_>>();
@@ -2341,7 +2368,7 @@ mod tests {
             .finish_with(
                 Some(stream),
                 clip.clone(),
-                Box::new(|_, _| Ok(String::new())),
+                Box::new(|_, _| Ok(String::new().into())),
             )
             .unwrap();
         let mut queued = commands.try_iter().collect::<Vec<_>>();
@@ -2889,7 +2916,7 @@ mod tests {
     };
 
     fn silent() -> Offline {
-        Box::new(|_, _| Ok(String::new()))
+        Box::new(|_, _| Ok(String::new().into()))
     }
 
     /// Takes the next finish the test engine would have run.
@@ -2934,6 +2961,7 @@ mod tests {
             job.start();
             job.finish(Ok(Transcribed {
                 text: "late but fine".into(),
+                language: None,
                 source: Source::Offline,
                 finish_ms: 0,
                 model: None,
@@ -3066,7 +3094,7 @@ mod tests {
         use super::*;
 
         fn offline_text(text: &'static str) -> Offline {
-            Box::new(move |_, clip| Ok(format!("  {text} {} ", clip.len())))
+            Box::new(move |_, clip| Ok(format!("  {text} {} ", clip.len()).into()))
         }
 
         #[test]
@@ -3080,6 +3108,29 @@ mod tests {
                 .unwrap();
             assert_eq!(transcribed.text, "whole 5");
             assert_eq!(transcribed.source, Source::Offline);
+        }
+
+        /// Preparation proves a selection loads with this, so it must run the
+        /// work on the engine thread and report both success and failure.
+        #[test]
+        fn run_and_wait_reports_work_from_the_engine_thread() {
+            let engine = TranscriptionEngine::start(Model::default()).unwrap();
+            assert_eq!(
+                engine.run_and_wait(|model| model.model_id()).unwrap(),
+                None,
+                "no model is loaded yet"
+            );
+            assert_eq!(
+                engine
+                    .run_and_wait(|_| Err::<(), &'static str>("fixture load failed"))
+                    .unwrap(),
+                Err("fixture load failed")
+            );
+            assert_eq!(
+                engine.run_and_wait(|model| model.model_id()).unwrap(),
+                None,
+                "a failed load leaves the slot as it was"
+            );
         }
 
         fn claim_streaming_for_test(engine: &TranscriptionEngine) {
@@ -3335,7 +3386,11 @@ mod tests {
         let (engine, commands) = TranscriptionEngine::for_test_without_streaming();
         assert!(engine.begin().is_none());
         let pending = engine
-            .finish_with(None, vec![0.0; 7], Box::new(|_, _| Ok(String::new())))
+            .finish_with(
+                None,
+                vec![0.0; 7],
+                Box::new(|_, _| Ok(String::new().into())),
+            )
             .unwrap();
         assert!(pending.stream_cancel.is_none());
         assert!(matches!(
@@ -3371,7 +3426,11 @@ mod tests {
         );
         assert!(engine.begin().is_none());
         engine
-            .finish_with(None, vec![0.0; 7], Box::new(|_, _| Ok(String::new())))
+            .finish_with(
+                None,
+                vec![0.0; 7],
+                Box::new(|_, _| Ok(String::new().into())),
+            )
             .unwrap();
         assert!(matches!(
             commands.try_iter().collect::<Vec<_>>().as_slice(),
@@ -3515,6 +3574,45 @@ mod tests {
 #[cfg(test)]
 mod rolling_priority_tests {
     use super::*;
+
+    /// A programmatic dictation records with no live stream, so the engine is
+    /// idle; capture words must transcribe at once instead of waiting out a
+    /// capture that has not asked the engine for anything.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_capture_that_only_records_does_not_hold_capture_words() {
+        #[cfg(target_os = "macos")]
+        let _recording = crate::audio::recording_environment::CaptureMarker::new();
+        assert!(dictation_busy(), "the capture is recording");
+        let started = Instant::now();
+        assert!(wait_for_dictation_transcription(Duration::from_secs(5)));
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "capture words waited {:?} for a recording-only capture",
+            started.elapsed()
+        );
+    }
+
+    /// A live stream or a finish holds the model: capture words wait for it.
+    #[test]
+    fn capture_words_wait_while_dictation_transcribes() {
+        let (engine, _commands) = TranscriptionEngine::for_test();
+        let engine = Arc::new(engine);
+        engine.share();
+        engine.dictating.store(true, Ordering::Release);
+        let released = engine.dictating.clone();
+        let writer = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(120));
+            released.store(false, Ordering::Release);
+        });
+        let started = Instant::now();
+        assert!(wait_for_dictation_transcription(Duration::from_secs(5)));
+        assert!(
+            started.elapsed() >= Duration::from_millis(120),
+            "capture words did not wait for the dictation"
+        );
+        writer.join().unwrap();
+    }
 
     #[test]
     fn asynchronous_capture_work_uses_the_background_generation_and_refusal() {
