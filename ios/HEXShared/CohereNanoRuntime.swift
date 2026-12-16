@@ -48,6 +48,9 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
     static let eosTokenID = 3
     /// `[▁, <|startofcontext|>, <|startoftranscript|>, <|pnc|>, <|verbatim|>]`
     static let promptPrefix: [Int32] = [13764, 7, 4, 5, 221]
+    /// Hebrew then English: the languages a blank auto-detect chunk is read again in.
+    static let blankRetryLanguageTokenIDs: [Int32] = [83, 62]
+
     /// Stops a chunk cleanly if greedy decoding emits the exact same token more than 16 times in a row.
     static let maxConsecutiveRepeat = 16
 
@@ -325,41 +328,71 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
             return logits
         }
 
-        let prompt = Self.promptPrefix + [languageTokenID]
-        var lastLogits: MLMultiArray?
-        for (step, tokenID) in prompt.enumerated() {
-            lastLogits = try runStep(tokenID: Int(tokenID), step: step)
-        }
-        guard let initialLogits = lastLogits else { return ("", -1, 0) }
-
-        var generated: [Int] = []
-        generated.reserveCapacity(64)
-        var nextToken = try Self.argmaxFinite(initialLogits)
-        let firstToken = nextToken
-        var step = prompt.count
-        var prevToken = -1
-        var repeatCount = 0
-
-        while nextToken != Self.eosTokenID {
-            if nextToken == prevToken {
-                repeatCount += 1
-                if repeatCount > Self.maxConsecutiveRepeat { break }
-            } else {
-                prevToken = nextToken
-                repeatCount = 1
+        /// Greedy decode with `language` as the prompt's language token: the kept tokens, the
+        /// first one chosen, and the chosen tokens' mean log-probability.
+        func decode(_ language: Int32) throws -> (ids: [Int], first: Int, meanLogProb: Float)? {
+            let prompt = Self.promptPrefix + [language]
+            var lastLogits: MLMultiArray?
+            for (step, tokenID) in prompt.enumerated() {
+                lastLogits = try runStep(tokenID: Int(tokenID), step: step)
             }
-            generated.append(nextToken)
-            let loopBlock = Self.repeatingTailBlock(generated)
-            if loopBlock > 0 {
-                Self.trimRepeatingTail(&generated, block: loopBlock)
-                break
+            guard var logits = lastLogits else { return nil }
+
+            var generated: [Int] = []
+            generated.reserveCapacity(64)
+            var nextToken = try Self.argmaxFinite(logits)
+            let firstToken = nextToken
+            var logProbSum: Float = 0
+            var step = prompt.count
+            var prevToken = -1
+            var repeatCount = 0
+
+            while nextToken != Self.eosTokenID {
+                if nextToken == prevToken {
+                    repeatCount += 1
+                    if repeatCount > Self.maxConsecutiveRepeat { break }
+                } else {
+                    prevToken = nextToken
+                    repeatCount = 1
+                }
+                generated.append(nextToken)
+                logProbSum += Self.logProb(logits, of: nextToken)
+                let loopBlock = Self.repeatingTailBlock(generated)
+                if loopBlock > 0 {
+                    Self.trimRepeatingTail(&generated, block: loopBlock)
+                    break
+                }
+                guard step < Self.maxDecodeTokens else { break }
+                logits = try runStep(tokenID: nextToken, step: step)
+                nextToken = try Self.argmaxFinite(logits)
+                step += 1
             }
-            guard step < Self.maxDecodeTokens else { break }
-            let logits = try runStep(tokenID: nextToken, step: step)
-            nextToken = try Self.argmaxFinite(logits)
-            step += 1
+            let mean = generated.isEmpty ? -Float.infinity : logProbSum / Float(generated.count)
+            return (generated, firstToken, mean)
         }
-        return (tokenizer.decode(generated), firstToken, generated.count)
+
+        guard let auto = try decode(languageTokenID) else { return ("", -1, 0) }
+        var kept = auto.ids
+        var text = tokenizer.decode(kept)
+        // Short speech wrapped in silence or noise can make auto-detect pick a bare space, then end
+        // of text, which trims to nothing. Hebrew and English read again from the same audio; the
+        // more confident one with letters wins. A transcript auto-detect gave is never changed.
+        if languageTokenID == CohereNanoSettings.autoLanguageTokenID,
+           text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            var best: (ids: [Int], text: String, meanLogProb: Float)?
+            for forced in Self.blankRetryLanguageTokenIDs {
+                guard let retry = try decode(forced) else { continue }
+                let retryText = tokenizer.decode(retry.ids)
+                guard retryText.unicodeScalars.contains(where: { $0.properties.isAlphabetic }),
+                      retry.meanLogProb > (best?.meanLogProb ?? -Float.infinity) else { continue }
+                best = (retry.ids, retryText, retry.meanLogProb)
+            }
+            if let best {
+                kept = best.ids
+                text = best.text
+            }
+        }
+        return (text, auto.first, kept.count)
     }
 
     /// Reads one 1,024-byte row from the mmap'd `int8` table and dequantizes it with its `fp16` scale.
@@ -441,6 +474,24 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    /// The log-probability of `index` under `logits` (a log-softmax of one entry).
+    private static func logProb(_ logits: MLMultiArray, of index: Int) -> Float {
+        let n = logits.count
+        let stride = logits.strides.last?.intValue ?? 1
+        var values = [Float](repeating: 0, count: n)
+        if logits.dataType == .float16 {
+            let ptr = logits.dataPointer.bindMemory(to: Float16.self, capacity: n * stride)
+            for i in 0..<n { values[i] = Float(ptr[i * stride]) }
+        } else {
+            let ptr = logits.dataPointer.bindMemory(to: Float.self, capacity: n * stride)
+            for i in 0..<n { values[i] = ptr[i * stride] }
+        }
+        let top = values.max() ?? 0
+        var sum: Float = 0
+        for v in values { sum += expf(v - top) }
+        return values[index] - top - logf(sum)
     }
 
     private static func argmaxFinite(_ logits: MLMultiArray) throws -> Int {
