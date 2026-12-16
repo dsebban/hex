@@ -42,6 +42,9 @@ actor CohereNanoTranscriber: LocalTranscribing {
     let languageIdentifier: String
     let languageTokenID: Int32
     private var runtime: CohereNanoRuntime?
+    private(set) var lastTranscriptLanguage: String?
+    /// What the model did on the last dictation, for History (`CohereNanoRuntime.Report`).
+    private(set) var lastReport: String?
 
     init(language: String, tokenID: Int32) {
         languageIdentifier = language
@@ -121,13 +124,17 @@ actor CohereNanoTranscriber: LocalTranscribing {
             throw TranscriberError.notPrepared
         }
         let tokenID = languageTokenID
-        let text = try await Task.detached(priority: .userInitiated) {
-            try runtime.transcribe(audioURL: audioURL, languageTokenID: tokenID)
+        lastTranscriptLanguage = nil
+        let (text, report) = try await Task.detached(priority: .userInitiated) {
+            try runtime.transcribeReporting(audioURL: audioURL, languageTokenID: tokenID)
         }.value
+        lastReport = report.summary
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             throw TranscriberError.emptyTranscript
         }
+        // The model detects the language itself: the pipeline after it follows its letters.
+        lastTranscriptLanguage = TranscriptScript.language(of: trimmed)
         return trimmed
     }
 }

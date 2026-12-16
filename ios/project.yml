@@ -50,6 +50,9 @@ targets:
         BellhopReportKey: $(BELLHOP_REPORT_KEY)
         # Read-only pull of production/ from the private model repo (CohereNanoUpdater).
         HFModelToken: $(HF_MODEL_TOKEN)
+        # Dictation counts for History's metrics (DictationMetrics), never the words.
+        HexMetricsHost: $(HEX_METRICS_HOST)
+        HexMetricsKey: $(HEX_METRICS_KEY)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CADisableMinimumFrameDurationOnPhone: true

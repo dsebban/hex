@@ -100,6 +100,10 @@ struct HEXMobileApp: App {
             WhatsNew.openedByLink = true
             // A Hex words file from AirDrop, Files or Open in Hex: its review sheet.
             if HexInbox.open(url) { return }
+            if url.host == "history" {
+                openPage = .history
+                return
+            }
             guard let request = KeyboardLaunchRequest(url: url) else { return }
             if case .setup = request {
                 openedFromKeyboard = false

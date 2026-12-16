@@ -1,3 +1,4 @@
+import Accelerate
 import CoreML
 import Foundation
 
@@ -133,20 +134,65 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
         return try transcribe(samples: samples, languageTokenID: languageTokenID)
     }
 
+    /// What a transcription did, for History when nothing came out.
+    struct Report: Sendable {
+        var chunks = 0
+        var silentChunks = 0
+        var rms: Float = 0
+        /// Each decoded chunk's first chosen token (3 is end of text) and token count.
+        var firstTokens: [Int] = []
+        var tokens = 0
+
+        var summary: String {
+            String(format: "rms %.5f, %d chunk(s), %d silent, %d token(s), first %@",
+                   rms, chunks, silentChunks, tokens, firstTokens.map(String.init).joined(separator: "/"))
+        }
+    }
+
+    func transcribeReporting(
+        audioURL: URL,
+        languageTokenID: Int32 = CohereNanoSettings.autoLanguageTokenID
+    ) throws -> (text: String, report: Report) {
+        let samples = try CohereNanoFrontend.loadAudio16kMono(from: audioURL)
+        var report = Report()
+        let text = try transcribe(samples: samples, languageTokenID: languageTokenID, report: &report)
+        return (text, report)
+    }
+
     func transcribe(
         samples: [Float],
         languageTokenID: Int32 = CohereNanoSettings.autoLanguageTokenID
     ) throws -> String {
+        var report = Report()
+        return try transcribe(samples: samples, languageTokenID: languageTokenID, report: &report)
+    }
+
+    func transcribe(
+        samples: [Float],
+        languageTokenID: Int32,
+        report: inout Report
+    ) throws -> String {
+        if !samples.isEmpty {
+            samples.withUnsafeBufferPointer { buf in
+                vDSP_rmsqv(buf.baseAddress!, 1, &report.rms, vDSP_Length(buf.count))
+            }
+        }
         guard !CohereNanoFrontend.isSilent(samples[...]) else { return "" }
         let chunks = CohereNanoFrontend.splitChunks(samples)
+        report.chunks = chunks.count
         var parts: [String] = []
         parts.reserveCapacity(chunks.count)
         for chunk in chunks {
             try Task.checkCancellation()
-            guard !CohereNanoFrontend.isSilent(chunk) else { continue }
-            let text = try autoreleasepool {
+            guard !CohereNanoFrontend.isSilent(chunk) else {
+                report.silentChunks += 1
+                continue
+            }
+            let (text, first, count) = try autoreleasepool {
                 try transcribeChunk(chunk, languageTokenID: languageTokenID)
             }
+            report.firstTokens.append(first)
+            report.tokens += count
             // A pair of quotes the model wrapped a whole chunk in goes before the chunks are
             // joined, so each one is still read as the raw model text (#3716).
             let unwrapped = CohereNanoFrontend.unwrapped(text)
@@ -157,12 +203,13 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
         return CohereNanoFrontend.joinTranscripts(parts)
     }
 
-    private func transcribeChunk(_ samples: ArraySlice<Float>, languageTokenID: Int32) throws -> String {
+    /// The chunk's text, its first chosen token (-1 when it never decoded) and how many tokens it kept.
+    private func transcribeChunk(_ samples: ArraySlice<Float>, languageTokenID: Int32) throws -> (String, Int, Int) {
         let (melF32, validMel) = CohereNanoFrontend.extractMel(
             samples: samples,
             melFiltersTransposed: melFiltersTransposed
         )
-        guard validMel > 0 else { return "" }
+        guard validMel > 0 else { return ("", -1, 0) }
 
         let melArr = try MLMultiArray(shape: [1, NSNumber(value: Self.tMel), NSNumber(value: Self.melBins)], dataType: .float16)
         let m1Arr = try MLMultiArray(shape: [1, 1, NSNumber(value: Self.tMel / 2), 1], dataType: .float16)
@@ -283,11 +330,12 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
         for (step, tokenID) in prompt.enumerated() {
             lastLogits = try runStep(tokenID: Int(tokenID), step: step)
         }
-        guard let initialLogits = lastLogits else { return "" }
+        guard let initialLogits = lastLogits else { return ("", -1, 0) }
 
         var generated: [Int] = []
         generated.reserveCapacity(64)
         var nextToken = try Self.argmaxFinite(initialLogits)
+        let firstToken = nextToken
         var step = prompt.count
         var prevToken = -1
         var repeatCount = 0
@@ -311,7 +359,7 @@ nonisolated final class CohereNanoRuntime: @unchecked Sendable {
             nextToken = try Self.argmaxFinite(logits)
             step += 1
         }
-        return tokenizer.decode(generated)
+        return (tokenizer.decode(generated), firstToken, generated.count)
     }
 
     /// Reads one 1,024-byte row from the mmap'd `int8` table and dequantizes it with its `fp16` scale.
