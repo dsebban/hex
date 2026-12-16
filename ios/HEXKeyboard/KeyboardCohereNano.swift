@@ -31,6 +31,8 @@ final class KeyboardCohereNano {
     static let neuralEngineEvidence = KeyboardParakeet.neuralEngineEvidence
     static let reloadAfterWarning: TimeInterval = 300
     static let compilingLoad: TimeInterval = 5
+    /// How long a finished dictation waits for a load in flight before another engine takes it.
+    static let dictationLoadWait: TimeInterval = 20
 
     private var loaded: Loaded?
     private var loadTask: Task<Void, Never>?
@@ -213,6 +215,18 @@ final class KeyboardCohereNano {
         guard let choice = Self.choice() else {
             lastFallback = "Hebrew model not ready in the keyboard"
             return nil
+        }
+        // The model still loading (the first open after an install or a model update compiles it)
+        // would hand Hebrew to Apple Speech in the keyboard's language: wait for it a while instead.
+        if loaded == nil, loadTask != nil {
+            let waited = Date()
+            while loaded == nil, loadTask != nil, Date().timeIntervalSince(waited) < Self.dictationLoadWait {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            KeyboardProbeLog.shared.write(String(
+                format: "cohere-nano: waited %.1f s for the load (%@)",
+                Date().timeIntervalSince(waited), loaded == nil ? "still loading" : "loaded"
+            ))
         }
         let before = KeyboardParakeet.memory()
         func fallback(_ reason: String) -> KeyboardParakeet.Transcript? {
