@@ -3,7 +3,7 @@ import AVFoundation
 import Foundation
 
 /// Pure-Swift audio loader, silence gate, chunk splitter, Accelerate `vDSP` log-mel frontend,
-/// and SentencePiece/BPE token decoder for `CohereNanoRuntime`. Contains zero network code and
+/// and SentencePiece/BPE token decoder; `HebrewParakeetRuntime` uses its audio loader and silence gate. Contains zero network code and
 /// zero Core ML compilation calls so it is safe inside `HEXKeyboard.appex`.
 nonisolated enum CohereNanoFrontend {
     static let sampleRate: Double = 16_000
@@ -369,5 +369,31 @@ nonisolated struct CohereNanoTokenizer: Sendable {
         let start = token.index(token.startIndex, offsetBy: 3)
         let end = token.index(start, offsetBy: 2)
         return UInt8(token[start..<end], radix: 16)
+    }
+}
+
+nonisolated enum CohereNanoRuntimeError: Error, LocalizedError, Equatable {
+    case invalidResourceSize(String)
+    case invalidTokenizer
+    case invalidModelShape
+    case invalidAudio
+    case nonFiniteLogits
+    case missingOutput(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidResourceSize:
+            String(localized: "The Hebrew speech model files are damaged.")
+        case .invalidTokenizer:
+            String(localized: "The Hebrew speech model vocabulary couldn't be read.")
+        case .invalidModelShape:
+            String(localized: "The Hebrew speech model has an unexpected layout.")
+        case .invalidAudio:
+            String(localized: "Couldn't read the recording.")
+        case .nonFiniteLogits:
+            String(localized: "The Hebrew speech model produced an invalid result.")
+        case .missingOutput:
+            String(localized: "The Hebrew speech model didn't return a result.")
+        }
     }
 }

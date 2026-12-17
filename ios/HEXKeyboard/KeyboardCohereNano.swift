@@ -18,14 +18,14 @@ final class KeyboardCohereNano {
 
     private struct Loaded {
         let directory: URL
-        let runtime: CohereNanoRuntime
+        let runtime: HebrewParakeetRuntime
         let seconds: Double
         let cold: Bool
         let at: Date
     }
 
     nonisolated static let loadGuardModel = "keyboardCohereNano"
-    static let engineName = "Hex Nano Hebrew (keyboard)"
+    static let engineName = "Hex Hebrew Parakeet (keyboard)"
     static let longestAudio: Double = 35.0
     static let loadPatience: TimeInterval = 180
     static let neuralEngineEvidence = KeyboardParakeet.neuralEngineEvidence
@@ -136,8 +136,8 @@ final class KeyboardCohereNano {
 
             let neuralBefore = KeyboardParakeet.memory().neural
             do {
-                var runtime: CohereNanoRuntime? = try await Task.detached(priority: .utility) {
-                    try CohereNanoRuntime(installed: installed)
+                var runtime: HebrewParakeetRuntime? = try await Task.detached(priority: .utility) {
+                    try await HebrewParakeetRuntime.load(installed: installed)
                 }.value
                 let after = KeyboardParakeet.memory()
                 guard let self, !Task.isCancelled,
@@ -157,7 +157,7 @@ final class KeyboardCohereNano {
                        !Task.isCancelled,
                        self.memoryWarnedAt.map({ $0 < started }) ?? true {
                         runtime = try await Task.detached(priority: .utility) {
-                            try CohereNanoRuntime(installed: installed)
+                            try await HebrewParakeetRuntime.load(installed: installed)
                         }.value
                         onEngine = !Task.isCancelled && (self.memoryWarnedAt.map({ $0 < started }) ?? true)
                     } else {
@@ -264,9 +264,8 @@ final class KeyboardCohereNano {
         let started = Date()
         do {
             let runtime = loaded.runtime
-            let tokenID = choice.tokenID
             let (text, report) = try await Task.detached(priority: .userInitiated) {
-                try runtime.transcribeReporting(audioURL: url, languageTokenID: tokenID)
+                try await runtime.transcribeReporting(audioURL: url)
             }.value
             let seconds = Date().timeIntervalSince(started)
             let peak = sampler.stop()

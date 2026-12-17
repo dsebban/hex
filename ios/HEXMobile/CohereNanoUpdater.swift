@@ -50,7 +50,7 @@ enum CohereNanoUpdater {
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
         let manifest = try JSONDecoder().decode(Manifest.self, from: data)
         let current = CohereNanoModelStore.release
-        // The app's decoder embeddings are sized for this vocabulary; another needs a new build.
+        // The app's Hebrew model version has this blank ID; another vocabulary needs a new build.
         guard manifest.sha256 != current.sha256,
               (manifest.vocab ?? CohereNanoModelStore.vocabSize) == CohereNanoModelStore.vocabSize else { return }
         let release = CohereNanoModelStore.Release(
@@ -71,7 +71,8 @@ enum CohereNanoUpdater {
         let root = CohereNanoModelStore.modelsRoot
         let keep = CohereNanoModelStore.folderName
         for name in (try? fm.contentsOfDirectory(atPath: root.path)) ?? []
-        where name.hasPrefix("cohere-nano-") && name != keep {
+        where (name.hasPrefix(CohereNanoModelStore.folderPrefix) || name.hasPrefix(CohereNanoModelStore.legacyFolderPrefix))
+            && name != keep {
             try? fm.removeItem(at: root.appendingPathComponent(name, isDirectory: true))
         }
     }

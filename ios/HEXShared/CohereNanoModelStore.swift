@@ -3,9 +3,9 @@ import Foundation
 import os
 #endif
 
-/// Settings › Labs › Hebrew speech model store: one pinned release asset holding pre-quantized
-/// 35 s `int8_pc` Core ML encoder and external-embedding decoder bundles (100% Neural Engine,
-/// Apache-2.0, 14 languages + auto-LID). Downloaded and compiled in `HEXMobile` only
+/// The Hebrew speech model store: one pinned release zip holding the pre-compiled Core ML bundles
+/// of a Hebrew Parakeet TDT 0.6B v3 fine-tune (int8 encoder, CC BY 4.0) and its 9,206-piece
+/// vocabulary, run by `HebrewParakeetRuntime`. Downloaded and unpacked in `HEXMobile` only
 /// (`CohereNanoDownload`); `HEXKeyboard` loads what is in the App Group without making network
 /// requests or compiling packages.
 nonisolated enum CohereNanoModelStore {
@@ -26,22 +26,24 @@ nonisolated enum CohereNanoModelStore {
         }
 
         /// One folder per release, so a new model installs beside the one in use.
-        var folderName: String { "cohere-nano-" + tag.replacingOccurrences(of: "ios-cohere-nano-", with: "") }
-
-        var compiledEncoderName: String { "CohereNanoEncoder.\(sha256.prefix(16)).mlmodelc" }
-        var compiledDecoderName: String { "CohereNanoDecoder.\(sha256.prefix(16)).mlmodelc" }
+        var folderName: String { folderPrefix + tag }
     }
 
+    /// Prefix of every Hebrew model folder; `cohere-nano-` folders are the earlier Cohere model's.
+    static let folderPrefix = "hebrew-model-"
+    static let legacyFolderPrefix = "cohere-nano-"
+
     /// Private Hugging Face repo whose `production/` folder holds the model the app runs.
-    static let updateRepo = "danielsiv/hex-nano-ios"
-    static let activeReleaseKey = "hexHebrew.activeRelease"
+    static let updateRepo = "danielsiv/hex-parakeet-he-coreml"
+    /// A new key: releases saved under the Cohere model's key are for another architecture.
+    static let activeReleaseKey = "hexHebrew.activeRelease.parakeet"
 
     /// The model built into this app.
     static let bundledRelease = Release(
-        tag: "ios-cohere-nano-hexv4",
-        asset: "CohereTranscribe2Nano-hexv4-int8.zip",
-        bytes: 420_725_343,
-        sha256: "10149d03d91a25057587ae954ebd57e24550c5ee4a790c9763a3da4ede3e7b96"
+        tag: "ios-parakeet-he-1",
+        asset: "ParakeetTDT-he-int8.zip",
+        bytes: 569_646_541,
+        sha256: "fb67092ffa2c68d22ee30399af964ae8ddeefa56b3d71188fd2fe4d2e164cad0"
     )
 
     /// The installed model to run: the last one `CohereNanoUpdater` installed from `production/`,
@@ -59,40 +61,21 @@ nonisolated enum CohereNanoModelStore {
     }
 
     static var folderName: String { release.folderName }
-    static let encoderPackageName = "CohereNanoEncoder.mlpackage"
-    static let decoderPackageName = "CohereNanoDecoder.mlpackage"
-    /// Decoder vocabulary: 16,384 stock tokens plus 1,500 Hebrew tokens appended by Hex V4.
-    static let vocabSize = 17_884
-    static let embedTokensName = "embed_tokens_\(vocabSize)x1024_i8.bin"
-    static let embedScalesName = "embed_scales_\(vocabSize)_f16.bin"
-    static let ropeCosName = "dec_rope_cos_256x128_f16.bin"
-    static let ropeSinName = "dec_rope_sin_256x128_f16.bin"
-    static let melFiltersName = "mel_filters_128x257_f32.bin"
-    static let tokenizerName = "tokenizer.json"
-    static let metadataName = "metadata.json"
-    static let licensesName = "LICENSES.md"
+    /// The Hebrew vocabulary: v3's 8,192 pieces plus Hebrew ones; also the blank ID.
+    static let vocabSize = 9_206
+    /// FluidAudio's `ModelNames.ASR` names for the v3 contract.
+    static let preprocessorName = "Preprocessor.mlmodelc"
+    static let encoderName = "Encoder.mlmodelc"
+    static let decoderName = "Decoder.mlmodelc"
+    static let jointName = "JointDecisionv3.mlmodelc"
+    static let vocabularyName = "parakeet_vocab.json"
     /// Written last, holding `release.sha256`, so neither app nor keyboard loads a partial folder.
     static let completeMarker = ".complete"
 
-    static let sidecarFiles = [
-        embedTokensName,
-        embedScalesName,
-        ropeCosName,
-        ropeSinName,
-        melFiltersName,
-    ]
-
-    static let requiredFiles = sidecarFiles + [
-        tokenizerName,
-        metadataName,
-        licensesName,
-    ]
+    static let modelBundles = [preprocessorName, encoderName, decoderName, jointName]
 
     /// Exact top-level entries permitted in the release zip.
-    static let archiveEntries = [
-        encoderPackageName,
-        decoderPackageName,
-    ] + requiredFiles
+    static let archiveEntries = modelBundles + [vocabularyName]
 
     /// Override folder for local testing (`HEX_COHERE_NANO_DIR`), bypassing the App Group.
     static var overrideDirectory: URL? {
@@ -122,20 +105,10 @@ nonisolated enum CohereNanoModelStore {
     struct Installed: Equatable, Sendable {
         let directory: URL
         let encoder: URL
-        let decoder: URL
-        let embedTokens: URL
-        let embedScales: URL
-        let ropeCos: URL
-        let ropeSin: URL
-        let melFilters: URL
-        let tokenizer: URL
-        let metadata: URL
-        let licenses: URL
     }
 
-    /// Returns the installed bundle when both compiled `.mlmodelc` directories, all 5 `.bin`
-    /// sidecars, `tokenizer.json`, `metadata.json`, `LICENSES.md`, and (unless overridden) the
-    /// `.complete` SHA-256 marker are present.
+    /// Returns the installed bundle when all four compiled `.mlmodelc` directories, the vocabulary
+    /// and (unless overridden) the `.complete` SHA-256 marker are present.
     static func installed(
         in directory: URL = directory,
         release: Release = release,
@@ -150,37 +123,11 @@ nonisolated enum CohereNanoModelStore {
                 return nil
             }
         }
-        let encoder = resolveCompiled(
-            pinned: release.compiledEncoderName,
-            fallback: "CohereNanoEncoder.mlmodelc",
-            in: directory,
-            allowFallback: !requiresMarker,
-            fm: fm
-        )
-        let decoder = resolveCompiled(
-            pinned: release.compiledDecoderName,
-            fallback: "CohereNanoDecoder.mlmodelc",
-            in: directory,
-            allowFallback: !requiresMarker,
-            fm: fm
-        )
-        guard let encoder, let decoder else { return nil }
-        for name in requiredFiles {
-            guard isRegularFile(directory.appendingPathComponent(name), fm) else { return nil }
+        guard modelBundles.allSatisfy({ isDirectory(directory.appendingPathComponent($0, isDirectory: true), fm) }),
+              isRegularFile(directory.appendingPathComponent(vocabularyName), fm) else {
+            return nil
         }
-        return Installed(
-            directory: directory,
-            encoder: encoder,
-            decoder: decoder,
-            embedTokens: directory.appendingPathComponent(embedTokensName),
-            embedScales: directory.appendingPathComponent(embedScalesName),
-            ropeCos: directory.appendingPathComponent(ropeCosName),
-            ropeSin: directory.appendingPathComponent(ropeSinName),
-            melFilters: directory.appendingPathComponent(melFiltersName),
-            tokenizer: directory.appendingPathComponent(tokenizerName),
-            metadata: directory.appendingPathComponent(metadataName),
-            licenses: directory.appendingPathComponent(licensesName)
-        )
+        return Installed(directory: directory, encoder: directory.appendingPathComponent(encoderName, isDirectory: true))
     }
 
     static func isInstalled(
@@ -212,20 +159,6 @@ nonisolated enum CohereNanoModelStore {
 
     static func isKeyboardEligible(physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> Bool {
         physicalMemory >= minimumKeyboardPhysicalMemory
-    }
-
-    private static func resolveCompiled(
-        pinned: String,
-        fallback: String,
-        in directory: URL,
-        allowFallback: Bool,
-        fm: FileManager
-    ) -> URL? {
-        let pinnedURL = directory.appendingPathComponent(pinned, isDirectory: true)
-        if isDirectory(pinnedURL, fm) { return pinnedURL }
-        guard allowFallback else { return nil }
-        let fallbackURL = directory.appendingPathComponent(fallback, isDirectory: true)
-        return isDirectory(fallbackURL, fm) ? fallbackURL : nil
     }
 
     private static func isDirectory(_ url: URL, _ fm: FileManager) -> Bool {
