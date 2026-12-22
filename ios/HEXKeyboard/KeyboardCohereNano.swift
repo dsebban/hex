@@ -87,6 +87,7 @@ final class KeyboardCohereNano {
             if settings.keyboardState?.state != .ready {
                 settings.setKeyboardState(.ready)
             }
+            if !memoryWarned { warmUpEnglish() }
             return
         }
         guard loadTask == nil, !setAside else { return }
@@ -189,6 +190,7 @@ final class KeyboardCohereNano {
                 KeyboardProbeLog.shared.write(
                     "cohere-nano: loaded in \(String(format: "%.1f", seconds)) s (\(cold ? "cold" : "warm")) \(finalMem)"
                 )
+                self.warmUpEnglish()
             } catch is CancellationError {
                 self?.loadTask = nil
             } catch {
@@ -210,7 +212,55 @@ final class KeyboardCohereNano {
     /// Why the last dictation went to another engine, for History; nil when this model dictated.
     private(set) var lastFallback: String?
 
-    func transcribe(_ url: URL, audioSeconds: Double) async -> KeyboardParakeet.Transcript? {
+    /// The English half, with the keyboard's memory rules.
+    nonisolated static let english = EnglishNano(
+        guardName: "keyboardEnglishNano",
+        inAppGroup: true,
+        hasRoomToLoad: {
+            let memory = KeyboardParakeet.memory()
+            return KeyboardParakeetBudget.allowsLoad(footprint: memory.footprint, available: memory.available)
+        },
+        hasRoomToTranscribe: { seconds in
+            let memory = KeyboardParakeet.memory()
+            return KeyboardParakeetBudget.allowsTranscription(
+                footprint: memory.footprint, available: memory.available, audioSeconds: seconds
+            )
+        }
+    )
+
+    /// English on Cohere Nano, everything else on Hebrew Parakeet. Nil leaves it to Apple Speech,
+    /// in the language `spoken` heard.
+    func transcribe(_ url: URL, spoken: SpokenLanguage?, audioSeconds: Double) async -> KeyboardParakeet.Transcript? {
+        if spoken == .english {
+            return await transcribeEnglish(url, audioSeconds: audioSeconds)
+        }
+        guard let transcript = await transcribe(url, audioSeconds: audioSeconds) else { return nil }
+        // Hebrew speech never came out in Latin letters (0 of 150 clips): these words are English.
+        guard TranscriptScript.language(of: transcript.text) == SpokenLanguage.hebrew.locale else {
+            return await transcribeEnglish(url, audioSeconds: audioSeconds) ?? transcript
+        }
+        SpokenLanguage.remember(.hebrew)
+        return transcript
+    }
+
+    private func transcribeEnglish(_ url: URL, audioSeconds: Double) async -> KeyboardParakeet.Transcript? {
+        SpokenLanguage.remember(.english)
+        let started = Date()
+        let text = await Self.english.transcribe(url, audioSeconds: audioSeconds, patience: Self.dictationLoadWait)
+        lastFallback = await Self.english.lastFallback.map { "English model: \($0)" }
+        KeyboardProbeLog.shared.write(String(
+            format: "english-nano: %@ in %.2f s audio=%.1f s ",
+            lastFallback ?? "dictated", Date().timeIntervalSince(started), audioSeconds
+        ) + "\(KeyboardParakeet.memory())")
+        guard let text else { return nil }
+        return KeyboardParakeet.Transcript(
+            text: text,
+            language: SpeechLanguage(locale: Locale(identifier: SpokenLanguage.english.locale), module: .speech),
+            engine: "\(EnglishNano.engineName) (keyboard)"
+        )
+    }
+
+    private func transcribe(_ url: URL, audioSeconds: Double) async -> KeyboardParakeet.Transcript? {
         lastFallback = nil
         guard let choice = Self.choice() else {
             lastFallback = "Hebrew model not ready in the keyboard"
@@ -301,8 +351,19 @@ final class KeyboardCohereNano {
         }
     }
 
+    /// After the Hebrew model, so the two never compile at once.
+    private func warmUpEnglish() {
+        guard memoryWarnedAt.map({ Date().timeIntervalSince($0) < Self.reloadAfterWarning }) != true else { return }
+        Task.detached(priority: .utility) {
+            SpokenLanguageModel.shared.warmUp()
+            await Self.english.warmUp()
+            KeyboardProbeLog.shared.write("english-nano: warmed up \(KeyboardParakeet.memory())")
+        }
+    }
+
     func handleMemoryWarning() {
         memoryWarnedAt = Date()
+        Task { await Self.english.release() }
         if let inFlight = loadTask {
             loadTask = nil
             inFlight.cancel()
@@ -320,6 +381,7 @@ final class KeyboardCohereNano {
     }
 
     func releaseIfUnused() {
+        Task { await Self.english.release() }
         if !CohereNanoSettings().isEnabled {
             setAside = false
         }

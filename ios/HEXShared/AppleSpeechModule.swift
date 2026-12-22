@@ -21,6 +21,15 @@ nonisolated enum AppleSpeechLanguages {
         return picked
     }
 
+    /// Apple Speech in the language of `identifier`, whatever the settings say, or nil when it
+    /// isn't one this iPhone has.
+    static func named(_ identifier: String) async -> SpeechLanguage? {
+        let code = Locale(identifier: identifier).language.languageCode
+        guard let picked = await pick(explicit: identifier, settings: LanguageSettings()),
+              picked.locale.language.languageCode == code else { return nil }
+        return picked
+    }
+
     /// What Automatic picks on this iPhone, whatever the setting says. Records it for the
     /// keyboard's language switch.
     static func automatic(settings: LanguageSettings = LanguageSettings()) async -> SpeechLanguage? {

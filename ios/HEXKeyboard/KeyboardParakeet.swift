@@ -594,17 +594,20 @@ nonisolated final class FootprintPeak: @unchecked Sendable {
 @available(iOS 26.0, *)
 enum KeyboardTranscription {
     static func transcribe(_ url: URL, hints: [String], audioSeconds: Double) async throws -> (String, SpeechLanguage, String) {
-        if CohereNanoSettings().isEnabled,
-           let cohere = await KeyboardCohereNano.shared.transcribe(url, audioSeconds: audioSeconds) {
-            noteLanguage(cohere.language)
-            return (cohere.text, cohere.language, cohere.engine)
+        var spoken: SpokenLanguage?
+        if CohereNanoSettings().isEnabled {
+            spoken = await SpokenLanguage.detect(url)
+            if let heard = await KeyboardCohereNano.shared.transcribe(url, spoken: spoken, audioSeconds: audioSeconds) {
+                noteLanguage(heard.language)
+                return (heard.text, heard.language, heard.engine)
+            }
         }
         if let parakeet = await KeyboardParakeet.shared.transcribe(url, audioSeconds: audioSeconds) {
             noteLanguage(parakeet.language)
             return (parakeet.text, parakeet.language, parakeet.engine)
         }
         let started = Date()
-        let (text, language) = try await KeyboardSpeech.transcribe(url, hints: hints)
+        let (text, language) = try await KeyboardSpeech.transcribe(url, hints: hints, spoken: spoken)
         if KeyboardParakeetSettings().isEnabled {
             KeyboardProbeLog.shared.write(String(
                 format: "parakeet: dictation engine=apple transcribe=%.2f s audio=%.1f s %@",

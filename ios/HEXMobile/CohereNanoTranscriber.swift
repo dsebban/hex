@@ -45,6 +45,7 @@ actor CohereNanoTranscriber: LocalTranscribing {
     private(set) var lastTranscriptLanguage: String?
     /// What the model did on the last dictation, for History (`HebrewParakeetRuntime.Report`).
     private(set) var lastReport: String?
+    private(set) var lastEngineName: String?
 
     init(language: String, tokenID: Int32) {
         languageIdentifier = language
@@ -117,6 +118,8 @@ actor CohereNanoTranscriber: LocalTranscribing {
         loaded = true
         compiled.markCurrent()
         progress.update { $0.finish() }
+        // The English half loads after it, so the two never compile at once.
+        Task.detached(priority: .utility) { await EnglishNano.prepareInApp() }
     }
 
     func transcribe(_ audioURL: URL) async throws -> String {
@@ -124,6 +127,11 @@ actor CohereNanoTranscriber: LocalTranscribing {
             throw TranscriberError.notPrepared
         }
         lastTranscriptLanguage = nil
+        lastEngineName = nil
+        let spoken = await SpokenLanguage.detect(audioURL)
+        if spoken == .english, let english = await transcribeEnglish(audioURL) {
+            return english
+        }
         let (text, report) = try await Task.detached(priority: .userInitiated) {
             try await runtime.transcribeReporting(audioURL: audioURL)
         }.value
@@ -132,12 +140,71 @@ actor CohereNanoTranscriber: LocalTranscribing {
         guard !trimmed.isEmpty else {
             throw TranscriberError.emptyTranscript
         }
-        // The model detects the language itself: the pipeline after it follows its letters.
+        // Hebrew speech never came out in Latin letters (0 of 150 clips): these words are English.
+        if spoken != .english, TranscriptScript.language(of: trimmed) != SpokenLanguage.hebrew.locale,
+           let english = await transcribeEnglish(audioURL) {
+            return english
+        }
+        // The pipeline after it follows the text's letters.
         lastTranscriptLanguage = TranscriptScript.language(of: trimmed)
+        SpokenLanguage.remember(lastTranscriptLanguage == SpokenLanguage.hebrew.locale ? .hebrew : .english)
         return trimmed
+    }
+
+    /// English on Cohere Nano, else on Apple Speech; nil when neither can.
+    private func transcribeEnglish(_ audioURL: URL) async -> String? {
+        var text = await EnglishNano.app.transcribe(audioURL, audioSeconds: 0, patience: 30)
+        var engine = EnglishNano.engineName
+        if text == nil, #available(iOS 26.0, *) {
+            engine = "Apple Speech (English)"
+            text = await AppleEnglish.shared.transcribe(audioURL)
+        }
+        guard let text else { return nil }
+        lastEngineName = engine
+        lastTranscriptLanguage = SpokenLanguage.english.locale
+        SpokenLanguage.remember(.english)
+        return text
     }
 }
 
 extension CohereNanoTranscriber.TranscriberError: NoSpeechError {
     var meansNoSpeech: Bool { self == .emptyTranscript }
+}
+
+extension EnglishNano {
+    static let app = EnglishNano(guardName: "englishNano", hasRoomToLoad: {
+        CohereNanoModelStore.hasRoomToLoadInApp()
+    })
+
+    static func prepareInApp() async {
+        do {
+            try EnglishNanoStore.installBundled()
+        } catch {
+            print("English speech model didn't unpack: \(error)")
+        }
+        SpokenLanguageModel.shared.warmUp()
+        await app.warmUp()
+    }
+}
+
+/// Apple Speech in English, for English while Cohere Nano can't run.
+@available(iOS 26.0, *)
+private actor AppleEnglish {
+    static let shared = AppleEnglish()
+    private var transcriber: AppleSpeechTranscriber?
+
+    func transcribe(_ audioURL: URL) async -> String? {
+        do {
+            if transcriber == nil {
+                guard let language = await AppleSpeechLanguages.named(SpokenLanguage.english.locale) else { return nil }
+                let apple = AppleSpeechTranscriber(language: language)
+                try await apple.prepare { _ in }
+                transcriber = apple
+            }
+            let text = try await transcriber?.transcribe(audioURL) ?? ""
+            return text.isEmpty ? nil : text
+        } catch {
+            return nil
+        }
+    }
 }

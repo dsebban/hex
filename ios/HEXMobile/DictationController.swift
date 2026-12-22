@@ -935,10 +935,11 @@ final class DictationController {
         keyboard: Bool
     ) async {
         let engine = transcriber.engine
+        let wroteIt = await transcriber.lastEngineName
         let entry = DictationHistoryEntry(
             source: keyboard ? "keyboard" : "app",
-            engine: engine.displayName,
-            model: engine == .cohereNano ? CohereNanoModelStore.release.tag : nil,
+            engine: wroteIt ?? engine.displayName,
+            model: engine == .cohereNano && wroteIt == nil ? CohereNanoModelStore.release.tag : nil,
             language: TranscriptScript.language(of: text) ?? language,
             outcome: outcome,
             text: text,

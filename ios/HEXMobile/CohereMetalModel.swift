@@ -107,7 +107,7 @@ nonisolated enum LabsSpeechModel: CaseIterable {
 
     var label: String {
         switch self {
-        case .hebrewParakeet: String(localized: "Hebrew Parakeet")
+        case .hebrewParakeet: String(localized: "Hebrew and English")
         case .cohereMetal: String(localized: "Cohere Nano (Metal)")
         case .usual: String(localized: "Hex’s usual model")
         }
@@ -116,7 +116,7 @@ nonisolated enum LabsSpeechModel: CaseIterable {
     var detail: String {
         switch self {
         case .hebrewParakeet:
-            String(localized: "Trained for Hebrew, and built into the app. Works in the keyboard too.")
+            String(localized: "Hears which one you speak, in the app and the keyboard. Hebrew Parakeet writes Hebrew and Cohere Nano writes English.")
         case .cohereMetal:
             String(localized: "English and 13 more languages, without Hebrew. Runs while Hex is open. In the background Apple Speech takes over, and the keyboard keeps its usual model.")
         case .usual:

@@ -40,6 +40,7 @@ extension DictationController {
 
     /// Labs › Speech model: Cohere Nano (Metal) at launch, once downloaded.
     private func prepareCohereMetalAtLaunch() -> Bool {
+        BilingualDefaults.applyOnce()
         guard #available(iOS 26.0, *), LabsSpeechModel.isCohereMetal else { return false }
         ParakeetLoadGuard(model: CohereMetalModel.loadGuardModel).noteLaunch()
         CohereMetalDownload.shared.startIfNeeded()

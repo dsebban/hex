@@ -22,12 +22,15 @@ enum KeyboardSpeech {
     }
 
     /// The transcript and the language it was transcribed in.
-    static func transcribe(_ url: URL, hints: [String]) async throws -> (String, SpeechLanguage) {
+    static func transcribe(_ url: URL, hints: [String], spoken: SpokenLanguage? = nil) async throws -> (String, SpeechLanguage) {
         let log = KeyboardProbeLog.shared
         // The same rule as the app's (Settings › Dictation language, else Automatic), so the
         // keyboard uses the assets Hex downloaded.
         let settings = LanguageSettings()
-        guard let picked = await AppleSpeechLanguages.resolve(settings: settings) else {
+        var heard: SpeechLanguage?
+        if let spoken { heard = await AppleSpeechLanguages.named(spoken.locale) }
+        if heard == nil { heard = await AppleSpeechLanguages.resolve(settings: settings) }
+        guard let picked = heard else {
             // Only Speech listing languages, none of them the iPhone's, means it lacks yours.
             guard await AppleSpeechLanguages.listsNone() else { throw Failure.noLocale }
             log.write("speech lists no languages in the keyboard: handing over to Hex")

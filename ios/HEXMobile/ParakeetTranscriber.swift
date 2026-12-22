@@ -17,6 +17,8 @@ protocol LocalTranscribing: Actor {
     /// reading held most of the audio. Nil otherwise.
     var lastTranscriptLanguage: String? { get }
     var lastReport: String? { get }
+    /// The model that wrote the last transcript, where the engine has more than one.
+    var lastEngineName: String? { get }
 
     func prepare(
         progressHandler: @escaping @Sendable (ModelPreparationProgress) -> Void
@@ -36,6 +38,7 @@ extension LocalTranscribing {
 
     /// What the engine did on the last dictation, for History; nil when it doesn't say.
     var lastReport: String? { nil }
+    var lastEngineName: String? { nil }
 
     /// Engines without a recognition hint ignore the list and transcribe exactly as before.
     nonisolated func transcribe(_ audioURL: URL, vocabulary: [String]) async throws -> String {
