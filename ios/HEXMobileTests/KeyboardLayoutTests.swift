@@ -345,9 +345,10 @@ final class KeyboardLayoutTests: XCTestCase {
                 layouts.append(KeyboardLayout(width: 801, layer: layer, field: field, showsGlobe: true, showsEmoji: true, posture: .unfoldedWide, windowInset: 75))
             }
         }
-        for language in KeyboardLanguage.allCases {
+        for language in KeyboardLanguage.allCases where language.hasCapitals {
             layouts.append(KeyboardLayout(width: 801, language: language, posture: .unfoldedWide, windowInset: 75))
         }
+        XCTAssertNil(KeyboardLayout(width: 801, language: .hebrew, posture: .unfoldedWide, windowInset: 75).split)
         for layout in layouts {
             let split = layout.split!
             let area = layout.touchAreaFrame
@@ -862,12 +863,25 @@ final class KeyboardLayoutTests: XCTestCase {
             .hungarian: ["qwertzuiop", "asdfghjkl", "yxcvbnm"],
             .dutch: ["qwertyuiop", "asdfghjkl", "zxcvbnm"],
             .korean: ["ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ", "ㅁㄴㅇㄹㅎㅗㅓㅏㅣ", "ㅋㅌㅊㅍㅠㅜㅡ"],
+            .hebrew: ["קראטוןםפ", "שדגכעיחלךף", "זסבהנמצתץ"],
         ]
         for (language, expected) in rows {
             let layout = KeyboardLayout(width: 402, language: language)
             for row in 0..<3 {
                 XCTAssertEqual(letters(layout, row: row).joined(), expected[row], "\(language) row \(row + 1)")
             }
+        }
+    }
+
+    /// Hebrew has no capitals: no shift key, and row 3's nine letters and delete stand on row 2's
+    /// columns.
+    func testHebrewHasNoShiftKeyAndDeleteEndsRow3() throws {
+        for width in portraitWidths {
+            let layout = KeyboardLayout(width: width, language: .hebrew)
+            XCTAssertNil(layout.key(.shift))
+            let delete = try XCTUnwrap(layout.key(.delete)), above = try XCTUnwrap(layout.key(.character("ף")))
+            XCTAssertEqual(delete.frame.minX, above.frame.minX, accuracy: 0.5)
+            XCTAssertEqual(delete.frame.maxX, above.frame.maxX, accuracy: 0.5)
         }
     }
 
@@ -898,6 +912,7 @@ final class KeyboardLayoutTests: XCTestCase {
             .hungarian: [.own, .qwerty],
             .dutch: [.qwerty, .azerty, .qwertz],
             .korean: [.own],
+            .hebrew: [.own],
         ]
         for language in KeyboardLanguage.allCases {
             XCTAssertEqual(language.letterLayouts, offered[language], "\(language)")
@@ -2560,7 +2575,7 @@ final class KeyboardLayoutTests: XCTestCase {
         XCTAssertEqual(automatic("es-MX"), .spanish)
         XCTAssertEqual(automatic("de-AT"), .german)
         XCTAssertEqual(automatic("en-GB", modes: ["nb-NO"]), .english, "the dictation language wins")
-        XCTAssertEqual(automatic("he-IL", preferred: ["he-IL", "de-DE"]), .english, "Hebrew has no layout yet")
+        XCTAssertEqual(automatic("he-IL", preferred: ["he-IL", "de-DE"]), .hebrew)
         // Italian, French and Portuguese type in their own language, never English.
         XCTAssertEqual(automatic("it-IT", modes: ["it-IT", "en-US"]), .italian)
         XCTAssertEqual(automatic("it-CH"), .italian)
@@ -2655,7 +2670,7 @@ final class KeyboardLayoutTests: XCTestCase {
         XCTAssertEqual(automatic(nil, modes: ["emoji", "sr-Latn"], preferred: ["en-US"]), .serbianLatin)
         XCTAssertEqual(automatic(nil, modes: ["sr"], preferred: ["en-US"]), .english, "Apple's Cyrillic Serbian keyboard")
         XCTAssertEqual(automatic(nil, preferred: ["el-GR"]), .greek)
-        XCTAssertEqual(automatic(nil, preferred: ["he-IL"]), .english, "Hebrew has no layout yet")
+        XCTAssertEqual(automatic(nil, preferred: ["he-IL"]), .hebrew)
     }
 
     /// Settings › Keyboard › Languages: empty is Automatic (one language, as before); the
@@ -2829,12 +2844,12 @@ final class KeyboardLayoutTests: XCTestCase {
         XCTAssertNil(settings.keyboardDictationLanguage(preferred: ["en-US"]), "one language: nothing to follow")
 
         settings.keyboardLanguages = [.english, .spanish]
-        settings.automaticDictationLanguage = "he-IL"
+        settings.automaticDictationLanguage = "ar-SA"
         settings.dictationFollowsKeyboard = false
-        XCTAssertNil(settings.keyboardDictationLanguage(preferred: ["he-IL"], osMajorVersion: 18), "Hebrew is dictated, never typed")
-        XCTAssertNil(settings.keyboardDictationLanguage(preferred: ["he-IL"], osMajorVersion: 27))
+        XCTAssertNil(settings.keyboardDictationLanguage(preferred: ["ar-SA"], osMajorVersion: 18), "Arabic is dictated, never typed")
+        XCTAssertNil(settings.keyboardDictationLanguage(preferred: ["ar-SA"], osMajorVersion: 27))
         settings.dictationFollowsKeyboard = true
-        XCTAssertEqual(settings.keyboardDictationLanguage(preferred: ["he-IL"]), "en-US", "Switch dictation too")
+        XCTAssertEqual(settings.keyboardDictationLanguage(preferred: ["ar-SA"]), "en-US", "Switch dictation too")
     }
 
     /// Settings › Keyboard › Languages offers the iPhone's own keyboards first, then its
@@ -2842,7 +2857,7 @@ final class KeyboardLayoutTests: XCTestCase {
     func testLanguagesOfferTheIPhonesKeyboardsAndDictateInItsRegion() {
         XCTAssertEqual(
             KeyboardLanguage.suggested(inputModes: ["en-GB", "emoji", "fr-FR", "en-US"], preferred: ["ru-RU", "fr-CA", "he-IL"]),
-            [.english, .french, .russian, .frenchCanadian]
+            [.english, .french, .russian, .frenchCanadian, .hebrew]
         )
         let supported = ["en-US", "en-GB", "fr-FR", "fr-CA", "ru-RU", "nb-NO", "pt-BR", "pt-PT"]
         XCTAssertEqual(KeyboardLanguage.english.dictationLanguage(supported: supported, preferred: ["en-GB", "fr-FR"]), "en-GB")

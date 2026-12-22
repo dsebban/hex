@@ -92,7 +92,7 @@ struct FullKeyboardSettings {
     /// Smart context autocorrect.
     static let smartContextLaunchArgument = "--experiment-smart-context"
 
-    private enum Key {
+    enum Key {
         static let fullKeyboard = "experiments.fullKeyboard"
         static let autocorrect = "settings.keyboardAutocorrect"
         static let autoCapitalization = "settings.keyboardAutoCapitalization"

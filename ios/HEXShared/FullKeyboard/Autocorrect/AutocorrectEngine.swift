@@ -549,6 +549,7 @@ final class AutocorrectEngine {
         case .ukrainian: ["я", "це", "ми"]
         case .greek: ["θα", "δεν", "το"]
         case .serbianLatin: ["ja", "to", "da"]
+        case .hebrew: ["אני", "זה", "לא"]
         case .korean: []
         }
     }
@@ -575,6 +576,7 @@ final class AutocorrectEngine {
         case .ukrainian: ["і", "але", "що"]
         case .greek: ["και", "αλλά", "που"]
         case .serbianLatin: ["i", "ali", "da"]
+        case .hebrew: ["אבל", "כי", "גם"]
         case .korean: []
         }
     }
@@ -598,6 +600,7 @@ final class AutocorrectEngine {
         case .ukrainian: ["і", "в", "не", "на", "що", "я"]
         case .greek: ["και", "να", "το", "θα", "δεν", "η"]
         case .serbianLatin: ["i", "je", "da", "u", "se", "na"]
+        case .hebrew: ["את", "לא", "של", "אני", "זה", "על"]
         case .korean: []
         }
     }

@@ -55,6 +55,7 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
     case greek = "el"
     case serbianLatin = "sr-Latn"
     case korean = "ko"
+    case hebrew = "he"
 
     /// Its own name, as Apple's keyboard list shows it.
     var displayName: String {
@@ -80,6 +81,7 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
         case .greek: "Ελληνικά"
         case .serbianLatin: "Srpski"
         case .korean: "한국어"
+        case .hebrew: "עברית"
         }
     }
 
@@ -97,6 +99,7 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
     var lettersKeyLabel: String {
         switch self {
         case .korean: "한글"
+        case .hebrew: "אבג"
         default: "ABC"
         }
     }
@@ -133,13 +136,18 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
         case .greek: "el-GR"
         case .serbianLatin: "sr-Latn-RS"
         case .korean: "ko-KR"
+        case .hebrew: "he-IL"
         }
     }
 
     /// Latin letters, so another Latin-script language can be autocorrected on its keys
     /// (bilingual autocorrect). Russian's and Ukrainian's are Cyrillic, Greek's Greek, and
     /// Korean's Hangul.
-    var isLatin: Bool { self != .russian && self != .ukrainian && self != .greek && self != .korean }
+    var isLatin: Bool { self != .russian && self != .ukrainian && self != .greek && self != .korean && self != .hebrew }
+
+    /// Hebrew letters have no capitals, so its letter page has no shift key: row 3 is nine letters
+    /// and delete.
+    var hasCapitals: Bool { self != .hebrew }
 
     /// Apple's Czech and Slovak keyboards type on the same keys ("QWERTZ – Czech/Slovak" and
     /// "QWERTY – Czech/Slovak", the ´ and ˇ keys ending rows 2 and 3; iOS 26.5 and 27.2
@@ -259,7 +267,7 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
         // QWERTZ it always typed on as the default.
         case .serbianLatin: [.qwertz, .qwerty, .azerty]
         // Apple's one Swedish layout, "QWERTY-Swedish-Finnish" (InputMode_sv, iOS 27.2 runtime).
-        case .norwegian, .swedish, .russian, .ukrainian, .greek, .korean: [.own]
+        case .norwegian, .swedish, .russian, .ukrainian, .greek, .korean, .hebrew: [.own]
         }
     }
 
@@ -332,6 +340,8 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
         // Standard Dubeolsik (두벌식): the iPhone Korean keyboard's rows. Shift doubles the five
         // consonants (ㅂㅈㄷㄱㅅ) and ㅐㅔ (`HangulComposer.shifted`); each syllable is composed as
         // it is typed, not typed as a jamo.
+        // The standard Hebrew layout (SI 1452) in the iPhone's rows, final letters on their own keys.
+        case .hebrew: ["קראטוןםפ", "שדגכעיחלךף", "זסבהנמצתץ"]
         case .korean: ["ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ", "ㅁㄴㅇㄹㅎㅗㅓㅏㅣ", "ㅋㅌㅊㅍㅠㅜㅡ"]
         }
     }
@@ -624,6 +634,14 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
                 "d": ["d", "đ"],
                 "c": ["c", "č", "ć", "ç"],
             ]
+        case .hebrew:
+            [
+                "ג": ["ג", "ג׳"],
+                "ז": ["ז", "ז׳"],
+                "צ": ["צ", "צ׳"],
+                "ץ": ["ץ", "ץ׳"],
+                "ת": ["ת", "ת׳"],
+            ]
         case .korean:
             // Hangul's letters hold nothing: a syllable is composed from the keys.
             [:]
@@ -742,6 +760,13 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
                 "€": ["€", "$", "£", "¥", "₩", "₽"],
                 "\"": ["\"", "„", "”", "»", "«", "“"],
             ]
+        case .hebrew:
+            [
+                "$": ["$", "₪", "€", "£", "¥"],
+                "'": ["'", "׳", "’", "‘"],
+                "\"": ["\"", "״", "”", "“", "„"],
+                "-": ["-", "־", "–", "—"],
+            ]
         case .russian:
             [
                 "#": ["#", "№"],
@@ -787,6 +812,8 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
         // No dictionary: Hangul is composed, not spelled, and never autocorrected into another
         // language.
         case .korean: []
+        // None on purpose: words carry prefixes (ו, ש, כש, ה), and Hebrew types as it is pressed.
+        case .hebrew: []
         }
     }
 
@@ -828,7 +855,7 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
         case .hungarian:
             ["az", "és", "is", "de", "ha", "ez", "el", "ki", "be", "rá", "én", "te", "mi", "ne", "se"]
         case .norwegian, .swedish, .german, .french, .frenchCanadian, .frenchSwiss, .portuguese, .polish,
-             .czech, .slovak, .dutch, .romanian, .russian, .ukrainian, .greek, .serbianLatin, .korean:
+             .czech, .slovak, .dutch, .romanian, .russian, .ukrainian, .greek, .serbianLatin, .korean, .hebrew:
             []
         }
     }
@@ -858,7 +885,7 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
             ]
         case .english, .norwegian, .swedish, .spanish, .german, .french, .frenchCanadian, .frenchSwiss,
              .portuguese, .polish, .czech, .slovak, .hungarian, .dutch, .romanian, .russian, .ukrainian,
-             .greek, .serbianLatin, .korean:
+             .greek, .serbianLatin, .korean, .hebrew:
             [:]
         }
     }
@@ -871,7 +898,7 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
         case .italian: ["e": "è", "ce": "c'è"]
         case .english, .norwegian, .swedish, .spanish, .german, .french, .frenchCanadian, .frenchSwiss,
              .portuguese, .polish, .czech, .slovak, .hungarian, .dutch, .romanian, .russian, .ukrainian,
-             .greek, .serbianLatin, .korean:
+             .greek, .serbianLatin, .korean, .hebrew:
             [:]
         }
     }
@@ -896,6 +923,7 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
         case .dvorak: [1.85, 0.0, 1.33]
         case .own where self == .ukrainian || self == .greek || typesOnCzechKeys: [0.0, 0.0, 1.0]
         case .qwerty where typesOnCzechKeys: [0.0, 0.0, 1.0]
+        case .own where self == .hebrew: [1.0, 0.0, 0.0]
         default: [0.0, 0.5, 1.5]
         }
         for (row, letters) in letterRows(letters).enumerated() {
@@ -940,6 +968,7 @@ nonisolated enum KeyboardLanguage: String, CaseIterable, Sendable {
         case "ru": return .russian
         case "uk": return .ukrainian
         case "el": return .greek
+        case "he", "iw": return .hebrew
         case "sr": return parts.contains("latn") ? .serbianLatin : nil
         case "ko": return koreanEnabled ? .korean : nil
         default: return nil

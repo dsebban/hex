@@ -699,6 +699,8 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         self.horizontalInset = max(0, horizontalInset)
         self.language = language
         self.posture = posture
+        // Hebrew's rows, without a shift key, have no split form (`KeyboardLayout+Split`).
+        let joinsUnfoldedKeyboard = joinsUnfoldedKeyboard || !language.hasCapitals
         self.joinsUnfoldedKeyboard = joinsUnfoldedKeyboard
         // Apple's own keys stand in for these on every other arrangement, and docked on an iPad.
         self.dvorakPunctuation = dvorakPunctuation && pad?.isDocked != true && letters == .dvorak
@@ -1129,19 +1131,22 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
         // long for full-size shift and delete (Russian's nine) narrows them to fit instead, as
         // Apple's Russian keyboard does; every other layout keeps them at `modW`.
         let middle = rows[2]
+        let noShift = layer == .letters && !language.hasCapitals
         let row3ModW = layer == .letters
             ? min(modW, (innerWidth - 2 * m.side - CGFloat(middle.count) * lw - CGFloat(middle.count + 1) * m.gap) / 2)
             : modW
         if !dvorak {
             switch layer {
             case .letters:
-                add(.shift, row: 2, x: left, w: row3ModW, label: "shift")
+                if !noShift { add(.shift, row: 2, x: left, w: row3ModW, label: "shift") }
             case .numbers:
                 add(.layerSwitch(.symbols), row: 2, x: left, w: modW, label: "#+=")
             case .symbols:
                 add(.layerSwitch(.numbers), row: 2, x: left, w: modW, label: "123")
             }
-            if layer == .letters {
+            if noShift {
+                addCharacters(middle, row: 2, startX: left, keyWidth: lw)
+            } else if layer == .letters {
                 addCharacters(middle, row: 2, startX: centredStart(count: middle.count, keyWidth: lw), keyWidth: lw)
             } else {
                 // Apple's punctuation row: five wide keys aligned to the s..k columns between modifiers.
@@ -1150,7 +1155,8 @@ nonisolated struct KeyboardLayout: Equatable, Sendable {
                 let middleW = (innerWidth - 2 * m.side - 2 * modW - 2 * edgeGap - (count - 1) * m.gap) / count
                 addCharacters(middle, row: 2, startX: left + modW + edgeGap, keyWidth: middleW)
             }
-            add(.delete, row: 2, x: right - row3ModW, w: row3ModW, label: "delete")
+            let deleteW = noShift ? right - left - CGFloat(middle.count) * (lw + m.gap) : row3ModW
+            add(.delete, row: 2, x: right - deleteW, w: deleteW, label: "delete")
         }
 
         // Row 4: 123/ABC, globe?, emoji?, space, field extras (@ . / . /), Hex, return.

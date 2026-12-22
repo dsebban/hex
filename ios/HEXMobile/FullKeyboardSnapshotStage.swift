@@ -223,6 +223,15 @@ struct FullKeyboardSnapshotStage: View {
             case "accents": Self.accentKey == "s" ? "Po" : "Laku no"
             default: "Kasnim deset minuta, "
             }
+        case .hebrew:
+            return switch state {
+            case "inserted": "אני מאחר בעשר דקות, אהיה בבית ב-19:30. תתחילו בלעדיי."
+            case "numbers": "אני מאחר בעשר דקות, אהיה בבית ב-19:3"
+            case "shift": "אני מאחר בעשר דקות. "
+            case "typing": "אני מאחר בעשר דק"
+            case "accents": "יש לי "
+            default: "אני מאחר בעשר דקות, "
+            }
         case .korean:
             return switch state {
             case "inserted": "10분 늦어요. 7시 30분까지 집에 갈게요. 먼저 시작하세요."
