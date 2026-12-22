@@ -15,7 +15,7 @@ use crate::dictation::context::ContextSnapshot;
 use crate::dictation::listener_wake::{ListenerWake, WakingSender};
 use crate::dictation::paste_last::LastDictation;
 use crate::dictation::processor::ProcessingObservation;
-use crate::dictation::{DictationClip, correction_watch, pad_for_parakeet};
+use crate::dictation::{DictationClip, correction_watch, hebrew_pair, pad_for_parakeet};
 use crate::history::History;
 #[cfg(test)]
 use crate::history::HistoryKind;
@@ -106,6 +106,8 @@ struct InferenceJob {
     /// The clip's 16 kHz mono samples, kept in memory for clipboard paste into
     /// OpenCode Desktop while Labs › Paste dictation audio is on.
     paste_audio: Option<Vec<f32>>,
+    /// The clip, while [`crate::dictation::hebrew_pair`] may need it.
+    pair_clip: Option<Vec<f32>>,
     /// See [`JobTimings::send_gate`].
     send_gate: Option<crate::dictation::yolo_mode::SendGate>,
     /// Labs › Stop phrase: the words its capture ended with, read when the
@@ -539,6 +541,8 @@ impl DictationWorker {
             && crate::paste::audio_fits_wav_cap(samples.len());
         let retain_audio = may_retain_audio && crate::dictation::diagnostics::enabled();
         let copied = (keep_recording || paste_audio || retain_audio).then(|| samples.clone());
+        let pair_clip =
+            hebrew_pair::keeps_clip(&language, selection.model).then(|| samples.clone());
         let prepare_ms = submitted_at.elapsed().as_millis();
         let offline = Box::new(move |model: &mut WarmTranscriber, samples: Vec<f32>| {
             let _busy = DictationInference::begin();
@@ -598,6 +602,7 @@ impl DictationWorker {
             language,
             recording,
             paste_audio,
+            pair_clip,
             send_gate,
             stop_phrase,
         }) {
@@ -956,7 +961,9 @@ fn run_inference_worker(
             job.context.transcription_model = transcribed.model;
             job.context.heard_language = transcribed.language;
             ocr_prompt = transcribed.ocr_prompt;
-            let raw = transcribed.text;
+            let mut raw = transcribed.text;
+            let mut language = job.language;
+            hebrew_pair::reconsider(&mut job.context, &mut raw, &mut language, job.pair_clip);
             // Labs › Stop phrase: the words that finished this capture never
             // reach the text, and a capture that was only the phrase reads as
             // empty.
@@ -974,7 +981,7 @@ fn run_inference_worker(
                 corrected_transcript = corrected,
                 "prepared local transcript"
             );
-            corrected
+            (corrected, language)
         });
         let timings = JobTimings {
             total_started,
@@ -986,7 +993,7 @@ fn run_inference_worker(
         };
         let target = job.target;
         match result {
-            Ok(text) if target.processes() && !text.trim().is_empty() => {
+            Ok((text, language)) if target.processes() && !text.trim().is_empty() => {
                 if processor_jobs
                     .send(ProcessorJob {
                         ticket: job.ticket,
@@ -996,7 +1003,7 @@ fn run_inference_worker(
                         text,
                         context: job.context,
                         return_to: job.return_to,
-                        language: job.language,
+                        language,
                         timings,
                         recording: job.recording,
                         paste_audio: job.paste_audio,
@@ -1012,7 +1019,7 @@ fn run_inference_worker(
                 let bundle_name = job.context.bundle_name;
                 let recording = job.recording;
                 let paste_audio = job.paste_audio;
-                let result = result.map(|text| CompletedTranscript {
+                let result = result.map(|(text, _language)| CompletedTranscript {
                     raw: text.clone(),
                     text,
                     nothing: false,

@@ -12,13 +12,14 @@ use std::sync::Arc;
 
 use super::artifacts::{
     COHERE_2_ARTIFACT, COHERE_2_NANO_ARTIFACT, COHERE_ARTIFACT, COHERE_LANGUAGES,
-    FLUID_SPEECH_PRO_ARTIFACT, GIGAAM_V3_E2E_RNNT_ARTIFACT, GRANITE_SPEECH_5_ARTIFACT,
-    GRANITE_SPEECH_5_LANGUAGES, IVRIT_WHISPER_ARTIFACT, KB_WHISPER_MEDIUM_ARTIFACT,
-    NB_WHISPER_MEDIUM_ARTIFACT, NEMOTRON_3_5_ASR_ARTIFACT, NEMOTRON_3_5_LANGUAGES,
-    NEMOTRON_3_5_LOCALES, ORUKEET_ARTIFACT, PARAKEET_ULTRA_ARTIFACT,
-    PARAKEET_UNIFIED_ENGLISH_ARTIFACT, PARAKEET_V2_ARTIFACT, PARAKEET_V3_ARTIFACT,
-    PARAKEET_V3_LANGUAGES, QWEN_1_7B_ARTIFACT, QWEN_ARTIFACT, QWEN_LANGUAGES, QWENCLEO_ARTIFACT,
-    UNDERDOG_BARK_3_CLEAN_ARTIFACT, UNDERDOG_BARK_3_PRO_ARTIFACT, WHISPER_ARTIFACT,
+    COHERE_METAL_NANO_ARTIFACT, FLUID_SPEECH_PRO_ARTIFACT, GIGAAM_V3_E2E_RNNT_ARTIFACT,
+    GRANITE_SPEECH_5_ARTIFACT, GRANITE_SPEECH_5_LANGUAGES, IVRIT_WHISPER_ARTIFACT,
+    KB_WHISPER_MEDIUM_ARTIFACT, NB_WHISPER_MEDIUM_ARTIFACT, NEMOTRON_3_5_ASR_ARTIFACT,
+    NEMOTRON_3_5_LANGUAGES, NEMOTRON_3_5_LOCALES, ORUKEET_ARTIFACT, PARAKEET_HEBREW_ARTIFACT,
+    PARAKEET_ULTRA_ARTIFACT, PARAKEET_UNIFIED_ENGLISH_ARTIFACT, PARAKEET_V2_ARTIFACT,
+    PARAKEET_V3_ARTIFACT, PARAKEET_V3_LANGUAGES, QWEN_1_7B_ARTIFACT, QWEN_ARTIFACT, QWEN_LANGUAGES,
+    QWENCLEO_ARTIFACT, UNDERDOG_BARK_3_CLEAN_ARTIFACT, UNDERDOG_BARK_3_PRO_ARTIFACT,
+    WHISPER_ARTIFACT,
 };
 use super::languages::LANGUAGES;
 use super::models::TranscriptionModelId;
@@ -155,10 +156,27 @@ impl GgufArtifact {
 
     /// The artifact's pinned URL under `endpoint` (no trailing slash).
     pub(super) fn download_url_from(&self, endpoint: &str) -> String {
+        if self.is_on_github() {
+            return format!(
+                "https://github.com/{}/releases/download/{}/{}",
+                self.repository, self.revision, self.filename
+            );
+        }
         format!(
             "{endpoint}/{}/resolve/{}/{}",
             self.repository, self.revision, self.filename
         )
+    }
+
+    /// Converted by this fork and kept on its GitHub releases.
+    pub fn is_on_github(&self) -> bool {
+        self.repository == "dsebban/hex"
+    }
+
+    /// Weights for cohere-metal ([`crate::cohere_metal`]), which
+    /// transcribe.cpp can't load.
+    pub fn is_cohere_metal(&self) -> bool {
+        self.architecture == COHERE_METAL
     }
 
     /// The name Hex's models folder holds this artifact under.
@@ -184,6 +202,12 @@ impl ModelDefinition {
                     && (!super::custom_models::uses_k_quants(id) || k_quants)
             }
             (ModelRuntime::Gguf(_), TranscriptionModelId::ParakeetUltra) => parakeet_ultra,
+            #[cfg(target_os = "macos")]
+            (ModelRuntime::Gguf(artifact), _) if artifact.is_cohere_metal() => {
+                crate::cohere_metal::supported()
+            }
+            #[cfg(not(target_os = "macos"))]
+            (ModelRuntime::Gguf(artifact), _) if artifact.is_cohere_metal() => false,
             (ModelRuntime::Gguf(_), _) => true,
         }
     }
@@ -390,6 +414,9 @@ impl ModelDefinition {
 
 pub const AUTO_LANGUAGE: &str = "auto";
 
+/// The architecture name of weights cohere-metal runs.
+pub(super) const COHERE_METAL: &str = "cohere_metal";
+
 /// The catalog's one shared Cow::Borrowed constructors, so its entries stay
 /// compile-time constants.
 const fn text(value: &'static str) -> Cow<'static, str> {
@@ -539,6 +566,20 @@ pub const MODELS: &[ModelDefinition] = &[
         supports_language_detection: false,
     },
     ModelDefinition {
+        id: TranscriptionModelId::ParakeetHebrew,
+        name: text("Hebrew Parakeet"),
+        // The same FastConformer-TDT 0.6B as Parakeet v3, so it keeps v3's
+        // figure.
+        realtime: "~33x",
+        word_error_rate: Some(23.25),
+        streams: false,
+        runtime: gguf(&PARAKEET_HEBREW_ARTIFACT),
+        languages: languages(&["he"]),
+        // Like v3, its base, the artifact has no language input.
+        accepts_language_hint: false,
+        supports_language_detection: false,
+    },
+    ModelDefinition {
         id: TranscriptionModelId::CohereTranscribe,
         name: text("Cohere Transcribe"),
         realtime: "73x",
@@ -577,6 +618,18 @@ pub const MODELS: &[ModelDefinition] = &[
         word_error_rate: Some(1.59),
         streams: false,
         runtime: gguf(&COHERE_2_NANO_ARTIFACT),
+        languages: languages(COHERE_LANGUAGES),
+        accepts_language_hint: true,
+        supports_language_detection: true,
+    },
+    ModelDefinition {
+        id: TranscriptionModelId::CohereMetalNano,
+        name: text("Cohere Nano (Metal)"),
+        // cohere-metal's README: LibriSpeech test-clean on an M5 Pro.
+        realtime: "~397x",
+        word_error_rate: Some(1.82),
+        streams: false,
+        runtime: gguf(&COHERE_METAL_NANO_ARTIFACT),
         languages: languages(COHERE_LANGUAGES),
         accepts_language_hint: true,
         supports_language_detection: true,

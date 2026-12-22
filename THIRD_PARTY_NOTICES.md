@@ -268,6 +268,30 @@ Hex does not ship the weights.
 
 License: https://www.apache.org/licenses/LICENSE-2.0
 
+## cohere-metal
+
+Bradley Farquharson's cohere-metal
+(https://github.com/BradleyFarquharson/cohere-metal at 6a63cfa), the Swift and
+Metal engine in `vendor/cohere-metal` that runs Cohere Transcribe 2.0 Nano. The
+MIT License; its text is in `vendor/cohere-metal/LICENSE`.
+
+Hex downloads `cohere-transcribe-2.0-nano-metal-q8q4.bin` from
+https://github.com/dsebban/hex/releases/tag/cohere-metal-nano-q8q4-1. It is
+`CohereLabs/cohere-transcribe-2.0-nano` exported and quantized with that
+project's `tools/export.py`. The Apache License 2.0:
+https://www.apache.org/licenses/LICENSE-2.0
+
+## Hebrew Parakeet
+
+thewh1teagle's `parakeet-tdt-0.6b-v3-he`
+(https://huggingface.co/thewh1teagle/parakeet-tdt-0.6b-v3-he at 0037204), a
+Hebrew fine-tune of NVIDIA's Parakeet TDT 0.6B v3. Creative Commons Attribution
+4.0. Hex downloads `parakeet-tdt-0.6b-v3-he-Q8_0.gguf`, converted to GGUF and
+quantized with transcribe.cpp's Parakeet converter, from
+https://github.com/dsebban/hex/releases/tag/parakeet-hebrew-q8-1
+
+License: https://creativecommons.org/licenses/by/4.0/
+
 ## Underdog Bark 3.0 Pro and Clean
 
 Conway Research's Underdog Bark 3.0 Pro and Clean

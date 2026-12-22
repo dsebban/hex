@@ -51,6 +51,8 @@ use serde::{Deserialize, Serialize};
 #[cfg(target_os = "macos")]
 use crate::apple_speech::AppleSpeech;
 #[cfg(target_os = "macos")]
+use crate::cohere_metal::CohereMetal;
+#[cfg(target_os = "macos")]
 use crate::parakeet::Parakeet;
 #[cfg(not(target_os = "macos"))]
 use crate::transcription::models::TranscriptionModelId;
@@ -87,6 +89,7 @@ pub struct SpeechBackend {
 pub enum Transcriber {
     Gguf(Box<Parakeet>),
     AppleSpeech(AppleSpeech),
+    CohereMetal(CohereMetal),
 }
 
 #[cfg(target_os = "macos")]
@@ -103,7 +106,10 @@ impl Transcriber {
     }
 
     pub fn load_selection(selection: &TranscriptionSelection) -> Result<Self> {
-        match validate(selection)?.runtime {
+        match &validate(selection)?.runtime {
+            ModelRuntime::Gguf(artifact) if artifact.is_cohere_metal() => {
+                CohereMetal::load(selection).map(Self::CohereMetal)
+            }
             ModelRuntime::Gguf(_) => Parakeet::load_selection(selection)
                 .map(Box::new)
                 .map(Self::Gguf),
@@ -115,6 +121,7 @@ impl Transcriber {
         match self {
             Self::Gguf(model) => model.matches_selection(selection),
             Self::AppleSpeech(model) => model.matches_selection(selection),
+            Self::CohereMetal(model) => model.matches_selection(selection),
         }
     }
 
@@ -124,6 +131,7 @@ impl Transcriber {
         match self {
             Self::Gguf(model) => model.prewarm(),
             Self::AppleSpeech(_) => Ok(()),
+            Self::CohereMetal(model) => model.prewarm(),
         }
     }
 
@@ -143,6 +151,9 @@ impl Transcriber {
                 model.transcribe_with_language(&samples)
             }
             Self::AppleSpeech(model) => model.transcribe(&samples).map(|result| result.text.into()),
+            Self::CohereMetal(model) => model
+                .transcribe(&samples, None, false)
+                .map(|result| result.text.into()),
         }
     }
 
@@ -155,6 +166,7 @@ impl Transcriber {
                 model.transcribe_segments(&samples)
             }
             Self::AppleSpeech(model) => model.transcribe(&samples),
+            Self::CohereMetal(model) => model.transcribe(&samples, None, true),
         }
     }
 
@@ -171,6 +183,7 @@ impl Transcriber {
                 model.transcribe_segments_in(&samples, language)
             }
             Self::AppleSpeech(model) => model.transcribe(&samples),
+            Self::CohereMetal(model) => model.transcribe(&samples, Some(language), true),
         }
     }
 
@@ -184,6 +197,7 @@ impl Transcriber {
             }
             // Apple Speech segments the whole clip itself.
             Self::AppleSpeech(model) => model.transcribe(&samples),
+            Self::CohereMetal(model) => model.transcribe(&samples, None, true),
         }
     }
 
@@ -193,6 +207,7 @@ impl Transcriber {
         match self {
             Self::Gguf(model) => model.timestamps(),
             Self::AppleSpeech(_) => crate::transcription::transcript::TimestampLevel::Segment,
+            Self::CohereMetal(_) => crate::transcription::transcript::TimestampLevel::Word,
         }
     }
 }
@@ -241,15 +256,17 @@ impl WarmTranscriber {
         match &self.active {
             Some(Transcriber::Gguf(model)) => model.model_id(),
             Some(Transcriber::AppleSpeech(_)) => Some(TranscriptionModelId::AppleSpeech),
+            Some(Transcriber::CohereMetal(_)) => Some(TranscriptionModelId::CohereMetalNano),
             None => None,
         }
     }
 
-    /// The selection of the warm model when it is a GGUF model.
+    /// The selection of the warm model when its weights are in this process.
     pub(crate) fn gguf_selection(&self) -> Option<&TranscriptionSelection> {
         match &self.active {
             Some(Transcriber::Gguf(model)) => model.selection(),
-            _ => None,
+            Some(Transcriber::CohereMetal(model)) => Some(model.selection()),
+            Some(Transcriber::AppleSpeech(_)) | None => None,
         }
     }
 

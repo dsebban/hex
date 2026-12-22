@@ -113,6 +113,12 @@ rustPlatform.buildRustPackage (finalAttrs: {
       ../build.rs
       ../crates
       ../src
+      # cohere-metal's tables and shaders, embedded by src/cohere_metal.rs.
+      ../vendor/cohere-metal/nano-q8q4/index.json
+      ../vendor/cohere-metal/nano-q8q4/vocab.json
+      ../vendor/cohere-metal/nano-q8q4/alignment.json
+      ../vendor/cohere-metal/Sources/CohereMetal/Kernels.metal
+      ../vendor/cohere-metal/Sources/CohereMetal/Alignment.metal
       ../tests
       ../native
       ../resources

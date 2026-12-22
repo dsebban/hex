@@ -256,6 +256,27 @@ const COHERE_TRANSCRIBE_2_NANO_RECORD: BenchmarkRecord = BenchmarkRecord {
     ..COHERE_TRANSCRIBE_2_RECORD
 };
 
+/// This fork's run of the ivrit.ai leaderboard's harness and normalizer over
+/// FLEURS Hebrew, the set ivrit Whisper's figure is from. Its mean over the
+/// leaderboard's five sets (eval-d1, WhatsApp, SASPEECH, FLEURS, KAN) is 10.72%.
+const PARAKEET_HEBREW_RECORD: BenchmarkRecord = BenchmarkRecord {
+    dataset: Some("FLEURS test"),
+    source: Some("This fork's run of the ivrit.ai leaderboard harness"),
+    hardware: Some("Apple M3 Max (Metal)"),
+    ..BenchmarkRecord::unrecorded(ErrorMetric::Wer, 23.25, "he")
+};
+
+/// cohere-metal's README for the 8-bit model Hex downloads: LibriSpeech
+/// test-clean in full, clean mode, one clip at a time. Not measured in Hex.
+const COHERE_METAL_NANO_RECORD: BenchmarkRecord = BenchmarkRecord {
+    value: 1.82,
+    source: Some("cohere-metal's published benchmark"),
+    source_revision: Some("6a63cfa"),
+    batch_size: Some(1),
+    hardware: Some("Apple M5 Pro (Metal)"),
+    ..COHERE_TRANSCRIBE_2_RECORD
+};
+
 const GRANITE_SPEECH_5_RECORD: BenchmarkRecord = BenchmarkRecord {
     value: 4.77,
     language: "en",
@@ -273,6 +294,8 @@ pub fn benchmark(model: &ModelDefinition) -> Option<BenchmarkRecord> {
         TranscriptionModelId::QwenCleoAsr17B => Some(QWENCLEO_RECORD),
         TranscriptionModelId::IvritWhisperLargeV3Turbo => Some(IVRIT_WHISPER_RECORD),
         TranscriptionModelId::ParakeetUltra => Some(PARAKEET_ULTRA_RECORD),
+        TranscriptionModelId::ParakeetHebrew => Some(PARAKEET_HEBREW_RECORD),
+        TranscriptionModelId::CohereMetalNano => Some(COHERE_METAL_NANO_RECORD),
         TranscriptionModelId::Orukeet => Some(ORUKEET_RECORD),
         TranscriptionModelId::Nemotron35Asr => Some(NEMOTRON_3_5_ASR_RECORD),
         TranscriptionModelId::GigaAmV3 => Some(GIGAAM_V3_RECORD),
