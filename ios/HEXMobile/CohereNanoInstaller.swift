@@ -1,18 +1,16 @@
 import CoreML
 import Foundation
 
-/// Downloads, verifies, unpacks, and compiles Settings › Labs › 14-language speech model in
-/// `HEXMobile` only (`HEXKeyboard` never performs network requests or compiles `.mlpackage`
-/// bundles). The pinned zip downloads to a resumable `.partial`, is verified by exact byte size
-/// and streaming SHA-256 before unpacking, compiles both `.mlpackage` bundles to `.mlmodelc`,
-/// removes raw packages and the `.partial` zip, and writes `.complete` last.
+/// Downloads, verifies and unpacks the Hebrew speech model in `HEXMobile` only (`HEXKeyboard`
+/// never performs network requests). The pinned zip downloads to a resumable `.partial`, is
+/// verified by exact byte size and streaming SHA-256 before unpacking its pre-compiled
+/// `.mlmodelc` bundles, then the `.partial` zip goes and `.complete` is written last.
 nonisolated enum CohereNanoInstaller {
     enum InstallError: Error, Equatable, LocalizedError {
         case badStatus(Int)
         case sizeMismatch(got: Int64, expected: Int64)
         case checksumMismatch
         case invalidBundle
-        case compileFailed(String)
 
         var errorDescription: String? {
             switch self {
@@ -20,13 +18,13 @@ nonisolated enum CohereNanoInstaller {
             case .sizeMismatch(let got, let expected): "downloaded \(got) bytes for the speech model, expected \(expected)"
             case .checksumMismatch: "checksum mismatch for the speech model"
             case .invalidBundle: "the speech model bundle is invalid"
-            case .compileFailed(let message): "could not prepare the speech model: \(message)"
             }
         }
     }
 
-    static let archiveLimits = CleanupV3Archive.Limits(entries: 64, bytes: 600 << 20)
-    /// Transient peak during unpack + compile is ~1.33 GB; settled on disk is ~440 MB.
+    /// The int8 encoder alone is about 596 MB.
+    static let archiveLimits = CleanupV3Archive.Limits(entries: 128, bytes: 1 << 30)
+    /// Transient peak during unpack is the zip plus its contents, ~1.2 GB; settled ~650 MB.
     static let freeSpaceNeeded: Int64 = 1_500_000_000
 
     static func partialURL(for release: CohereNanoModelStore.Release, in root: URL) -> URL {
@@ -34,7 +32,7 @@ nonisolated enum CohereNanoInstaller {
     }
 
     private static func stagingURL(in root: URL) -> URL {
-        root.appendingPathComponent(".\(CohereNanoModelStore.folderName).unpacking", isDirectory: true)
+        root.appendingPathComponent(".cohere-nano.unpacking", isDirectory: true)
     }
 
     @discardableResult
@@ -42,12 +40,11 @@ nonisolated enum CohereNanoInstaller {
         release: CohereNanoModelStore.Release = CohereNanoModelStore.release,
         root: URL = CohereNanoModelStore.modelsRoot,
         fetch: (URL) async throws -> Void,
-        compile: (URL) async throws -> URL = { try await MLModel.compileModel(at: $0) },
         preparing: () -> Void = {}
     ) async throws -> URL {
         let fm = FileManager.default
         try CohereNanoModelStore.prepareRoot(root)
-        let target = root.appendingPathComponent(CohereNanoModelStore.folderName, isDirectory: true)
+        let target = root.appendingPathComponent(release.folderName, isDirectory: true)
         if CohereNanoModelStore.installed(in: target, release: release, requiresMarker: true) != nil {
             return target
         }
@@ -76,30 +73,9 @@ nonisolated enum CohereNanoInstaller {
                 roots: CohereNanoModelStore.archiveEntries,
                 limits: archiveLimits
             )
-            let encPkg = staging.appendingPathComponent(CohereNanoModelStore.encoderPackageName, isDirectory: true)
-            let decPkg = staging.appendingPathComponent(CohereNanoModelStore.decoderPackageName, isDirectory: true)
-            guard isDirectory(encPkg, fm), isDirectory(decPkg, fm),
-                  CohereNanoModelStore.requiredFiles.allSatisfy({
-                      fm.fileExists(atPath: staging.appendingPathComponent($0).path)
-                  }) else {
+            guard CohereNanoModelStore.installed(in: staging, release: release, requiresMarker: false) != nil else {
                 throw InstallError.invalidBundle
             }
-            try Task.checkCancellation()
-
-            // Compile each package and delete its raw .mlpackage immediately to limit peak disk use.
-            try await compileAndReplace(
-                package: encPkg,
-                destination: staging.appendingPathComponent(release.compiledEncoderName, isDirectory: true),
-                compile: compile,
-                fm: fm
-            )
-            try Task.checkCancellation()
-            try await compileAndReplace(
-                package: decPkg,
-                destination: staging.appendingPathComponent(release.compiledDecoderName, isDirectory: true),
-                compile: compile,
-                fm: fm
-            )
             try Task.checkCancellation()
 
             if fm.fileExists(atPath: target.path) {
@@ -120,29 +96,6 @@ nonisolated enum CohereNanoInstaller {
             }
             throw error
         }
-    }
-
-    private static func compileAndReplace(
-        package: URL,
-        destination: URL,
-        compile: (URL) async throws -> URL,
-        fm: FileManager
-    ) async throws {
-        let compiled: URL
-        do {
-            compiled = try await compile(package)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            throw InstallError.compileFailed(error.localizedDescription)
-        }
-        do {
-            try fm.moveItem(at: compiled, to: destination)
-        } catch {
-            try? fm.removeItem(at: compiled)
-            throw error
-        }
-        try fm.removeItem(at: package)
     }
 
     static func verify(_ archive: URL, release: CohereNanoModelStore.Release) throws {
@@ -173,7 +126,7 @@ nonisolated enum CohereNanoInstaller {
         root: URL = CohereNanoModelStore.modelsRoot
     ) -> Int64 {
         let fm = FileManager.default
-        let target = root.appendingPathComponent(CohereNanoModelStore.folderName, isDirectory: true)
+        let target = root.appendingPathComponent(release.folderName, isDirectory: true)
         let partial = partialURL(for: release, in: root)
         let staging = stagingURL(in: root)
         let freed = KeyboardParakeetDownload.bytesOnDisk(target)
@@ -186,12 +139,26 @@ nonisolated enum CohereNanoInstaller {
         return freed
     }
 
+    /// The release asset ships inside the app, so installing needs no network.
+    static var isBundled: Bool {
+        Bundle.main.url(forResource: CohereNanoModelStore.release.asset, withExtension: nil) != nil
+    }
+
     static func fetchArchive(
         release: CohereNanoModelStore.Release = CohereNanoModelStore.release,
         to partial: URL,
         session: URLSession = .shared,
+        token: String? = nil,
         progress: @escaping @Sendable (Int64, Int64) -> Void = { _, _ in }
     ) async throws {
+        // A build that ships the release asset inside the app installs it offline and privately.
+        if let bundled = Bundle.main.url(forResource: release.asset, withExtension: nil) {
+            let fm = FileManager.default
+            try? fm.removeItem(at: partial)
+            try fm.copyItem(at: bundled, to: partial)
+            progress(release.bytes, release.bytes)
+            return
+        }
         let offset = CleanupV3ModelStore.fileSize(of: partial) ?? 0
         guard offset < release.bytes else {
             progress(release.bytes, release.bytes)
@@ -201,17 +168,15 @@ nonisolated enum CohereNanoInstaller {
         if offset > 0 {
             request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
         }
+        if let token {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
         let writer = CohereNanoArchiveWriter(url: partial, offset: offset, expected: release.bytes, progress: progress)
         try await writer.run(request, session: session)
     }
-
-    private static func isDirectory(_ url: URL, _ fm: FileManager) -> Bool {
-        var isDir: ObjCBool = false
-        return fm.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
-    }
 }
 
-private nonisolated final class CohereNanoArchiveWriter: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+nonisolated final class CohereNanoArchiveWriter: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private let url: URL
     private let offset: Int64
@@ -244,6 +209,21 @@ private nonisolated final class CohereNanoArchiveWriter: NSObject, URLSessionDat
         } onCancel: {
             task.cancel()
         }
+    }
+
+    /// Hugging Face redirects to a signed CDN address; the token goes only to huggingface.co.
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        var next = request
+        if next.url?.host != task.originalRequest?.url?.host {
+            next.setValue(nil, forHTTPHeaderField: "Authorization")
+        }
+        completionHandler(next)
     }
 
     func urlSession(

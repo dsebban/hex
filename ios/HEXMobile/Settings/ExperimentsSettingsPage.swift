@@ -55,11 +55,6 @@ struct ExperimentsSettingsPage: View {
     }
 
     /// Smart context autocorrect as the keyboard runs it: its switch, on an iPhone that runs it.
-    private var cohereNanoOn: Bool {
-        _ = revision
-        return CohereNanoSettings().isEnabled
-    }
-
     private var smartContextOn: Bool {
         _ = revision
         return FullKeyboardSettings().smartContextAutocorrect && TypingLMHardwareGate.isEligible()
@@ -91,7 +86,7 @@ struct ExperimentsSettingsPage: View {
         .animation(HexMotion.settleAnimation(reduceMotion: reduceMotion), value: adaptiveTouchOn)
         .animation(HexMotion.settleAnimation(reduceMotion: reduceMotion), value: keyboardThemesOn)
         .animation(HexMotion.settleAnimation(reduceMotion: reduceMotion), value: clipboardHistoryOn)
-        .animation(HexMotion.settleAnimation(reduceMotion: reduceMotion), value: cohereNanoOn)
+        .animation(HexMotion.settleAnimation(reduceMotion: reduceMotion), value: speechModel)
         .animation(HexMotion.settleAnimation(reduceMotion: reduceMotion), value: smartContextOn)
         .onAppear {
             cleanupAvailability = AppleIntelligenceCleanupAvailability.current
@@ -161,30 +156,78 @@ struct ExperimentsSettingsPage: View {
 
             SettingsDivider()
 
-            SettingsToggleRow(
-                title: String(localized: "14-language speech model"),
-                detail: String(localized: "On-device speech model for 14 languages including Arabic, Chinese, Japanese, Korean, Vietnamese, and Greek, with automatic language detection (~418 MB on Wi-Fi)."),
-                isOn: toggleBinding(
-                    { CohereNanoSettings().isEnabled },
-                    { enabled in
-                        CohereNanoSettings().isEnabled = enabled
-                        if enabled {
-                            CohereNanoDownload.shared.switchTurnedOn()
-                        } else {
-                            CohereNanoDownload.shared.switchTurnedOff()
-                        }
-                        DictationController.shared.cohereNanoChanged()
-                    }
-                )
-            )
+            speechModelRow
 
-            if cohereNanoOn || CohereNanoDownload.shared.isInstalled {
+            switch speechModel {
+            case .hebrewParakeet:
                 CohereNanoStatus(download: CohereNanoDownload.shared) {
                     DictationController.shared.cohereNanoChanged()
                     revision += 1
                 }
+            case .cohereMetal:
+                CohereMetalStatus(download: CohereMetalDownload.shared) {
+                    CohereMetalDownload.shared.remove()
+                    pick(.usual)
+                }
+            case .usual:
+                EmptyView()
             }
         }
+    }
+
+    private var speechModel: LabsSpeechModel {
+        _ = revision
+        return .current
+    }
+
+    private var speechModelRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SettingsAdaptiveRow(title: String(localized: "Speech model")) {
+                Menu {
+                    ForEach(LabsSpeechModel.choices, id: \.self) { candidate in
+                        Button {
+                            pick(candidate)
+                        } label: {
+                            if speechModel == candidate {
+                                Label(candidate.label, systemImage: "checkmark")
+                            } else {
+                                Text(candidate.label)
+                            }
+                        }
+                    }
+                } label: {
+                    SettingsMenuValue(value: speechModel.label)
+                }
+                .accessibilityLabel(String(localized: "Speech model"))
+                .accessibilityIdentifier("labs-speech-model")
+            }
+            Text(speechModel.detail)
+                .font(.footnote)
+                .foregroundStyle(HexTheme.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(minHeight: 50)
+    }
+
+    private func pick(_ model: LabsSpeechModel) {
+        guard model != speechModel else { return }
+        KeyboardBridge.sharedDefaults?.set(model == .cohereMetal, forKey: LabsSpeechModel.cohereMetalKey)
+        let hebrew = model == .hebrewParakeet
+        CohereNanoSettings().isEnabled = hebrew
+        if hebrew {
+            CohereNanoDownload.shared.switchTurnedOn()
+        } else {
+            CohereNanoDownload.shared.switchTurnedOff()
+        }
+        if model == .cohereMetal {
+            ParakeetLoadGuard(model: CohereMetalModel.loadGuardModel).forget()
+        }
+        CohereMetalDownload.shared.stop()
+        CohereMetalDownload.shared.startIfNeeded()
+        DictationController.shared.speechModelPicked(model)
+        revision += 1
     }
 
     private var whileDictatingRow: some View {

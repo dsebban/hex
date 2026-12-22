@@ -56,6 +56,8 @@ nonisolated struct KeyboardParakeetSettings {
     }
 
     var isEnabled: Bool {
+        // Also gates the Hebrew model in the keyboard; Parakeet itself stays off while the Hebrew
+        // model dictates (`KeyboardParakeetPlan.current`).
         get { defaults?.object(forKey: Self.enabledKey) as? Bool ?? true }
         nonmutating set { defaults?.set(newValue, forKey: Self.enabledKey) }
     }

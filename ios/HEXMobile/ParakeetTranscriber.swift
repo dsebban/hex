@@ -16,6 +16,7 @@ protocol LocalTranscribing: Actor {
     /// `languageIdentifier`: Labs › Two-language dictation's second language, when its
     /// reading held most of the audio. Nil otherwise.
     var lastTranscriptLanguage: String? { get }
+    var lastReport: String? { get }
 
     func prepare(
         progressHandler: @escaping @Sendable (ModelPreparationProgress) -> Void
@@ -32,6 +33,9 @@ extension LocalTranscribing {
     var languageIdentifier: String { "en-US" }
 
     var lastTranscriptLanguage: String? { nil }
+
+    /// What the engine did on the last dictation, for History; nil when it doesn't say.
+    var lastReport: String? { nil }
 
     /// Engines without a recognition hint ignore the list and transcribe exactly as before.
     nonisolated func transcribe(_ audioURL: URL, vocabulary: [String]) async throws -> String {

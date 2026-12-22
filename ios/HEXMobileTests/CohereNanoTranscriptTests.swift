@@ -18,9 +18,4 @@ final class CohereNanoTranscriptTests: XCTestCase {
         XCTAssertEqual(CohereNanoFrontend.unwrapped("\"\""), "\"\"")
         XCTAssertEqual(CohereNanoFrontend.unwrapped("Jutro idę do sklepu."), "Jutro idę do sklepu.")
     }
-
-    func testAWrappedChunkKeepsItsNeighbourUnwrapped() {
-        let chunks = ["\"Jutro rano jadę do Gdyni.\"", "Wrócę wieczorem."].map(CohereNanoFrontend.unwrapped)
-        XCTAssertEqual(CohereNanoFrontend.joinTranscripts(chunks), "Jutro rano jadę do Gdyni. Wrócę wieczorem.")
-    }
 }

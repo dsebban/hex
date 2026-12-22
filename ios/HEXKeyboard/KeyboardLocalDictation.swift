@@ -1176,7 +1176,12 @@ final class KeyboardLocalDictation {
                 let pipeline = DictationPipeline(preferences: preferences, language: locale)
                 let steps = await pipeline.run(heard, translationSource: language.locale.language)
                 let translated = steps.translated
-                let text = steps.formatted
+                // The steps after the model never turn words it heard into nothing.
+                let text = steps.formatted.isEmpty ? heard.trimmingCharacters(in: .whitespacesAndNewlines) : steps.formatted
+                Self.recordHistory(
+                    outcome: text.isEmpty ? .empty : .text, text: text, raw: heard == text ? nil : heard,
+                    language: locale, engine: engine, audio: nil, seconds: seconds, started: started
+                )
                 KeyboardProbeLog.shared.write("transcribed in \(String(format: "%.2f", Date().timeIntervalSince(started))) s: \(text.count) chars \(KeyboardProbeLog.memory())")
                 if let failure = steps.translationFailure {
                     KeyboardProbeLog.shared.write("pasted as spoken: \(failure.source)->\(failure.target) \(failure.reason.rawValue) \(failure.detail ?? "")")
@@ -1225,6 +1230,14 @@ final class KeyboardLocalDictation {
                     )
                 ))
             } catch {
+                if !(error is CancellationError) {
+                    let quiet = EmptyCapture.endsQuietly(error)
+                    Self.recordHistory(
+                        outcome: quiet ? .empty : .failed, text: "", raw: nil, language: nil,
+                        engine: nil, audio: url, seconds: seconds, started: started,
+                        detail: quiet ? "heard no words" : Self.describe(error)
+                    )
+                }
                 // Given up on with the keyboard gone, its recording waits for the next keyboard.
                 if !(job.interrupted && Task.isCancelled) {
                     try? FileManager.default.removeItem(at: url)
@@ -1264,6 +1277,29 @@ final class KeyboardLocalDictation {
             "show what goes in: holding \(text.count) chars for \(ShowWhatGoesInSettings.holdMilliseconds) ms"
         )
         try? await Task.sleep(for: .milliseconds(ShowWhatGoesInSettings.holdMilliseconds))
+    }
+
+    /// Adds a keyboard dictation to History (the app sends its counts to Hex's metrics). When the
+    /// Hebrew model didn't dictate, its reason goes with it, since another engine wrote the text.
+    private static func recordHistory(
+        outcome: DictationHistoryEntry.Outcome, text: String, raw: String?, language: String?,
+        engine: String?, audio: URL?, seconds: Double, started: Date, detail: String? = nil
+    ) {
+        let fallback = KeyboardCohereNano.shared.lastFallback
+        let byHebrewModel = engine == KeyboardCohereNano.engineName
+        let entry = DictationHistoryEntry(
+            source: "keyboard",
+            engine: engine ?? (fallback == nil ? KeyboardCohereNano.engineName : "unknown"),
+            model: byHebrewModel ? CohereNanoModelStore.release.tag : nil,
+            language: TranscriptScript.language(of: text) ?? language,
+            outcome: outcome,
+            text: text,
+            raw: raw,
+            detail: detail ?? fallback.map { "Hebrew model skipped: \($0)" },
+            audioSeconds: seconds,
+            transcribeMS: Int((Date().timeIntervalSince(started) * 1000).rounded())
+        )
+        DictationHistory.record(entry, audio: audio)
     }
 
     /// `message` is what the keyboard shows; `detail`, for the log only, may carry codes.

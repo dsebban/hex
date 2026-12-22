@@ -18,19 +18,21 @@ final class KeyboardCohereNano {
 
     private struct Loaded {
         let directory: URL
-        let runtime: CohereNanoRuntime
+        let runtime: HebrewParakeetRuntime
         let seconds: Double
         let cold: Bool
         let at: Date
     }
 
     nonisolated static let loadGuardModel = "keyboardCohereNano"
-    static let engineName = "Cohere Nano (keyboard)"
+    static let engineName = "Hex Hebrew Parakeet (keyboard)"
     static let longestAudio: Double = 35.0
     static let loadPatience: TimeInterval = 180
     static let neuralEngineEvidence = KeyboardParakeet.neuralEngineEvidence
     static let reloadAfterWarning: TimeInterval = 300
     static let compilingLoad: TimeInterval = 5
+    /// How long a finished dictation waits for a load in flight before another engine takes it.
+    static let dictationLoadWait: TimeInterval = 20
 
     private var loaded: Loaded?
     private var loadTask: Task<Void, Never>?
@@ -134,8 +136,8 @@ final class KeyboardCohereNano {
 
             let neuralBefore = KeyboardParakeet.memory().neural
             do {
-                var runtime: CohereNanoRuntime? = try await Task.detached(priority: .utility) {
-                    try CohereNanoRuntime(installed: installed)
+                var runtime: HebrewParakeetRuntime? = try await Task.detached(priority: .utility) {
+                    try await HebrewParakeetRuntime.load(installed: installed)
                 }.value
                 let after = KeyboardParakeet.memory()
                 guard let self, !Task.isCancelled,
@@ -155,7 +157,7 @@ final class KeyboardCohereNano {
                        !Task.isCancelled,
                        self.memoryWarnedAt.map({ $0 < started }) ?? true {
                         runtime = try await Task.detached(priority: .utility) {
-                            try CohereNanoRuntime(installed: installed)
+                            try await HebrewParakeetRuntime.load(installed: installed)
                         }.value
                         onEngine = !Task.isCancelled && (self.memoryWarnedAt.map({ $0 < started }) ?? true)
                     } else {
@@ -205,10 +207,30 @@ final class KeyboardCohereNano {
         }
     }
 
+    /// Why the last dictation went to another engine, for History; nil when this model dictated.
+    private(set) var lastFallback: String?
+
     func transcribe(_ url: URL, audioSeconds: Double) async -> KeyboardParakeet.Transcript? {
-        guard let choice = Self.choice() else { return nil }
+        lastFallback = nil
+        guard let choice = Self.choice() else {
+            lastFallback = "Hebrew model not ready in the keyboard"
+            return nil
+        }
+        // The model still loading (the first open after an install or a model update compiles it)
+        // would hand Hebrew to Apple Speech in the keyboard's language: wait for it a while instead.
+        if loaded == nil, loadTask != nil {
+            let waited = Date()
+            while loaded == nil, loadTask != nil, Date().timeIntervalSince(waited) < Self.dictationLoadWait {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            KeyboardProbeLog.shared.write(String(
+                format: "cohere-nano: waited %.1f s for the load (%@)",
+                Date().timeIntervalSince(waited), loaded == nil ? "still loading" : "loaded"
+            ))
+        }
         let before = KeyboardParakeet.memory()
         func fallback(_ reason: String) -> KeyboardParakeet.Transcript? {
+            lastFallback = reason
             KeyboardProbeLog.shared.write(
                 "cohere-nano: dictation fallback (\(reason)) audio=\(String(format: "%.1f", audioSeconds)) s \(before)"
             )
@@ -242,14 +264,13 @@ final class KeyboardCohereNano {
         let started = Date()
         do {
             let runtime = loaded.runtime
-            let tokenID = choice.tokenID
-            let text = try await Task.detached(priority: .userInitiated) {
-                try runtime.transcribe(audioURL: url, languageTokenID: tokenID)
+            let (text, report) = try await Task.detached(priority: .userInitiated) {
+                try await runtime.transcribeReporting(audioURL: url)
             }.value
             let seconds = Date().timeIntervalSince(started)
             let peak = sampler.stop()
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { return fallback("heard nothing") }
+            guard !trimmed.isEmpty else { return fallback("heard nothing (\(report.summary))") }
             let after = KeyboardParakeet.memory()
             KeyboardProbeLog.shared.write(String(
                 format: "cohere-nano: dictation engine=%@ limit=%.0f MB footprint before=%.1f MB peak=%.1f MB available=%.1f MB load=%.1f s (%@, %.0f s ago) transcribe=%.2f s audio=%.1f s neural=%.0f MB",
@@ -267,7 +288,11 @@ final class KeyboardCohereNano {
             ))
             return KeyboardParakeet.Transcript(
                 text: trimmed,
-                language: SpeechLanguage(locale: Locale(identifier: choice.language), module: .speech),
+                // The model detects the language: the keyboard's steps follow the text's letters.
+                language: SpeechLanguage(
+                    locale: Locale(identifier: TranscriptScript.language(of: trimmed) ?? choice.language),
+                    module: .speech
+                ),
                 engine: Self.engineName
             )
         } catch {

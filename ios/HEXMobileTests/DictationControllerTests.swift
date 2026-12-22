@@ -1601,7 +1601,7 @@ final class DictationControllerTests: XCTestCase {
         let transcriber = ControlledTranscriber()
         let languages = LanguageSettings(defaults: defaults)
         languages.supportedDictationLanguages = ["en-US", "de-DE"]
-        var switches = EngineSettings(multilingual: false, cohereNano: false)
+        var switches = EngineSettings(multilingual: false, cohereNano: false, cohereMetal: false)
         var preparations = 0
         let controller = DictationController(
             audio: FakeAudioManager(),

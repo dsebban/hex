@@ -3,13 +3,13 @@ import Foundation
 import os
 #endif
 
-/// Settings › Labs › 14-language speech model store: one pinned release asset holding pre-quantized
-/// 35 s `int8_pc` Core ML encoder and external-embedding decoder bundles (100% Neural Engine,
-/// Apache-2.0, 14 languages + auto-LID). Downloaded and compiled in `HEXMobile` only
+/// The Hebrew speech model store: one pinned release zip holding the pre-compiled Core ML bundles
+/// of a Hebrew Parakeet TDT 0.6B v3 fine-tune (int8 encoder, CC BY 4.0) and its 9,206-piece
+/// vocabulary, run by `HebrewParakeetRuntime`. Downloaded and unpacked in `HEXMobile` only
 /// (`CohereNanoDownload`); `HEXKeyboard` loads what is in the App Group without making network
 /// requests or compiling packages.
 nonisolated enum CohereNanoModelStore {
-    struct Release: Equatable, Sendable {
+    struct Release: Equatable, Sendable, Codable {
         let tag: String
         let asset: String
         let bytes: Int64
@@ -22,53 +22,60 @@ nonisolated enum CohereNanoModelStore {
                 return url
             }
             #endif
-            return URL(string: "https://github.com/anomalyco/hex/releases/download/\(tag)/\(asset)")!
+            return URL(string: "https://huggingface.co/\(CohereNanoModelStore.updateRepo)/resolve/main/production/\(asset)")!
         }
 
-        var compiledEncoderName: String { "CohereNanoEncoder.\(sha256.prefix(16)).mlmodelc" }
-        var compiledDecoderName: String { "CohereNanoDecoder.\(sha256.prefix(16)).mlmodelc" }
+        /// One folder per release, so a new model installs beside the one in use.
+        var folderName: String { folderPrefix + tag }
     }
 
-    static let release = Release(
-        tag: "ios-cohere-nano-v1",
-        asset: "CohereTranscribe2Nano-v1-int8.zip",
-        bytes: 417_967_250,
-        sha256: "4bfe3d3d008bb4637cd9124ebf4f4c1548b7bc7c7a83ed23cf5c557ac170ca76"
+    /// Prefix of every Hebrew model folder; `cohere-nano-` folders are the earlier Cohere model's.
+    static let folderPrefix = "hebrew-model-"
+    static let legacyFolderPrefix = "cohere-nano-"
+
+    /// Private Hugging Face repo whose `production/` folder holds the model the app runs.
+    static let updateRepo = "danielsiv/hex-parakeet-he-coreml"
+    /// A new key: releases saved under the Cohere model's key are for another architecture.
+    static let activeReleaseKey = "hexHebrew.activeRelease.parakeet"
+
+    /// The model built into this app.
+    static let bundledRelease = Release(
+        tag: "ios-parakeet-he-1",
+        asset: "ParakeetTDT-he-int8.zip",
+        bytes: 569_646_541,
+        sha256: "fb67092ffa2c68d22ee30399af964ae8ddeefa56b3d71188fd2fe4d2e164cad0"
     )
 
-    static let folderName = "cohere-nano-v1"
-    static let encoderPackageName = "CohereNanoEncoder.mlpackage"
-    static let decoderPackageName = "CohereNanoDecoder.mlpackage"
-    static let embedTokensName = "embed_tokens_16384x1024_i8.bin"
-    static let embedScalesName = "embed_scales_16384_f16.bin"
-    static let ropeCosName = "dec_rope_cos_256x128_f16.bin"
-    static let ropeSinName = "dec_rope_sin_256x128_f16.bin"
-    static let melFiltersName = "mel_filters_128x257_f32.bin"
-    static let tokenizerName = "tokenizer.json"
-    static let metadataName = "metadata.json"
-    static let licensesName = "LICENSES.md"
+    /// The installed model to run: the last one `CohereNanoUpdater` installed from `production/`,
+    /// or the built-in one. Shared through the App Group so the keyboard loads the same model.
+    static var release: Release {
+        guard let data = KeyboardBridge.sharedDefaults?.data(forKey: activeReleaseKey),
+              let active = try? JSONDecoder().decode(Release.self, from: data) else {
+            return bundledRelease
+        }
+        return active
+    }
+
+    static func setActive(_ release: Release) {
+        KeyboardBridge.sharedDefaults?.set(try? JSONEncoder().encode(release), forKey: activeReleaseKey)
+    }
+
+    static var folderName: String { release.folderName }
+    /// The Hebrew vocabulary: v3's 8,192 pieces plus Hebrew ones; also the blank ID.
+    static let vocabSize = 9_206
+    /// FluidAudio's `ModelNames.ASR` names for the v3 contract.
+    static let preprocessorName = "Preprocessor.mlmodelc"
+    static let encoderName = "Encoder.mlmodelc"
+    static let decoderName = "Decoder.mlmodelc"
+    static let jointName = "JointDecisionv3.mlmodelc"
+    static let vocabularyName = "parakeet_vocab.json"
     /// Written last, holding `release.sha256`, so neither app nor keyboard loads a partial folder.
     static let completeMarker = ".complete"
 
-    static let sidecarFiles = [
-        embedTokensName,
-        embedScalesName,
-        ropeCosName,
-        ropeSinName,
-        melFiltersName,
-    ]
-
-    static let requiredFiles = sidecarFiles + [
-        tokenizerName,
-        metadataName,
-        licensesName,
-    ]
+    static let modelBundles = [preprocessorName, encoderName, decoderName, jointName]
 
     /// Exact top-level entries permitted in the release zip.
-    static let archiveEntries = [
-        encoderPackageName,
-        decoderPackageName,
-    ] + requiredFiles
+    static let archiveEntries = modelBundles + [vocabularyName]
 
     /// Override folder for local testing (`HEX_COHERE_NANO_DIR`), bypassing the App Group.
     static var overrideDirectory: URL? {
@@ -98,20 +105,10 @@ nonisolated enum CohereNanoModelStore {
     struct Installed: Equatable, Sendable {
         let directory: URL
         let encoder: URL
-        let decoder: URL
-        let embedTokens: URL
-        let embedScales: URL
-        let ropeCos: URL
-        let ropeSin: URL
-        let melFilters: URL
-        let tokenizer: URL
-        let metadata: URL
-        let licenses: URL
     }
 
-    /// Returns the installed bundle when both compiled `.mlmodelc` directories, all 5 `.bin`
-    /// sidecars, `tokenizer.json`, `metadata.json`, `LICENSES.md`, and (unless overridden) the
-    /// `.complete` SHA-256 marker are present.
+    /// Returns the installed bundle when all four compiled `.mlmodelc` directories, the vocabulary
+    /// and (unless overridden) the `.complete` SHA-256 marker are present.
     static func installed(
         in directory: URL = directory,
         release: Release = release,
@@ -126,37 +123,11 @@ nonisolated enum CohereNanoModelStore {
                 return nil
             }
         }
-        let encoder = resolveCompiled(
-            pinned: release.compiledEncoderName,
-            fallback: "CohereNanoEncoder.mlmodelc",
-            in: directory,
-            allowFallback: !requiresMarker,
-            fm: fm
-        )
-        let decoder = resolveCompiled(
-            pinned: release.compiledDecoderName,
-            fallback: "CohereNanoDecoder.mlmodelc",
-            in: directory,
-            allowFallback: !requiresMarker,
-            fm: fm
-        )
-        guard let encoder, let decoder else { return nil }
-        for name in requiredFiles {
-            guard isRegularFile(directory.appendingPathComponent(name), fm) else { return nil }
+        guard modelBundles.allSatisfy({ isDirectory(directory.appendingPathComponent($0, isDirectory: true), fm) }),
+              isRegularFile(directory.appendingPathComponent(vocabularyName), fm) else {
+            return nil
         }
-        return Installed(
-            directory: directory,
-            encoder: encoder,
-            decoder: decoder,
-            embedTokens: directory.appendingPathComponent(embedTokensName),
-            embedScales: directory.appendingPathComponent(embedScalesName),
-            ropeCos: directory.appendingPathComponent(ropeCosName),
-            ropeSin: directory.appendingPathComponent(ropeSinName),
-            melFilters: directory.appendingPathComponent(melFiltersName),
-            tokenizer: directory.appendingPathComponent(tokenizerName),
-            metadata: directory.appendingPathComponent(metadataName),
-            licenses: directory.appendingPathComponent(licensesName)
-        )
+        return Installed(directory: directory, encoder: directory.appendingPathComponent(encoderName, isDirectory: true))
     }
 
     static func isInstalled(
@@ -190,20 +161,6 @@ nonisolated enum CohereNanoModelStore {
         physicalMemory >= minimumKeyboardPhysicalMemory
     }
 
-    private static func resolveCompiled(
-        pinned: String,
-        fallback: String,
-        in directory: URL,
-        allowFallback: Bool,
-        fm: FileManager
-    ) -> URL? {
-        let pinnedURL = directory.appendingPathComponent(pinned, isDirectory: true)
-        if isDirectory(pinnedURL, fm) { return pinnedURL }
-        guard allowFallback else { return nil }
-        let fallbackURL = directory.appendingPathComponent(fallback, isDirectory: true)
-        return isDirectory(fallbackURL, fm) ? fallbackURL : nil
-    }
-
     private static func isDirectory(_ url: URL, _ fm: FileManager) -> Bool {
         var isDir: ObjCBool = false
         return fm.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
@@ -215,10 +172,11 @@ nonisolated enum CohereNanoModelStore {
     }
 }
 
-/// Settings › Labs › 14-language speech model preferences in the shared App Group so both
+/// Settings › Labs › Hebrew speech model preferences in the shared App Group so both
 /// `HEXMobile` and `HEXKeyboard` read them. **OFF by default.**
 nonisolated struct CohereNanoSettings {
-    static let enabledKey = "experiments.cohereNano"
+    // A new key so this build starts on even where the stock Labs switch was left off.
+    static let enabledKey = "experiments.cohereNano.hexHebrew"
     static let keyboardStateKey = "experiments.cohereNano.keyboardState"
     static let keyboardStateAtKey = "experiments.cohereNano.keyboardStateAt"
     static let keyboardNoteKey = "experiments.cohereNano.keyboardNote"
@@ -235,6 +193,9 @@ nonisolated struct CohereNanoSettings {
         "en": 62,
         "es": 169,
         "fr": 69,
+        // Hex V4 is trained on Hebrew; `iw` is the legacy code some locales still report.
+        "he": 83,
+        "iw": 83,
         "it": 97,
         "ja": 98,
         "ko": 110,
@@ -259,9 +220,9 @@ nonisolated struct CohereNanoSettings {
         self.defaults = defaults
     }
 
-    /// Opt-in Labs switch — always `false` until turned on by the user.
+    /// Hex Hebrew: on unless the user turns it off.
     var isEnabled: Bool {
-        get { defaults?.bool(forKey: Self.enabledKey) ?? false }
+        get { defaults.map { $0.object(forKey: Self.enabledKey) as? Bool ?? true } ?? false }
         nonmutating set { defaults?.set(newValue, forKey: Self.enabledKey) }
     }
 
@@ -317,8 +278,9 @@ nonisolated struct CohereNanoSettings {
         preferred: [String] = Locale.preferredLanguages
     ) -> (identifier: String, tokenID: Int32)? {
         if let picked = settings.dictationLanguage {
-            guard let tokenID = tokenID(for: picked) else { return nil }
-            return (picked, tokenID)
+            guard tokenID(for: picked) != nil else { return nil }
+            // Hex Hebrew always auto-detects, so Hebrew and English switch mid-dictation.
+            return (picked, autoLanguageTokenID)
         }
         let effective = settings.effectiveDictationLanguage ?? preferred.first ?? "en-US"
         return (effective, autoLanguageTokenID)

@@ -11,7 +11,7 @@ extension DictationController {
     /// ended Hex gets another try. English: the download stops (deleted unless complete, so a
     /// switch back needs none), and Hex prepares the engine it picks without it if Ultra was
     /// the one dictating (now, or once the dictation in flight is done).
-    /// Settings › Labs › 14-language speech model toggled, retried, or removed. Keeps the user's
+    /// Settings › Labs › Hebrew speech model toggled, retried, or removed. Keeps the user's
     /// current engine dictating while downloading or compiling; unloads cleanly when turned off or
     /// removed while active.
     func cohereNanoChanged() {
@@ -45,6 +45,30 @@ extension DictationController {
                 isModelReady = false
             }
             prepareModel()
+        }
+    }
+
+    /// Labs › Speech model picked, downloaded, removed or retried for Cohere Nano (Metal): Hex
+    /// prepares the engine it picks now. The engine in use keeps dictating while it downloads.
+    func cohereMetalChanged() {
+        switch phase {
+        case .recording, .transcribing, .requestingPermission:
+            pendingLanguagePreparation = true
+        case .modelRequired, .preparingModel, .ready, .failed:
+            if engine == .cohereNano || engine == .cohereMetal {
+                // Frees the model in memory before another loads.
+                transcriber = ParakeetTranscriber()
+                isModelReady = false
+            }
+            prepareModel()
+        }
+    }
+
+    func speechModelPicked(_ model: LabsSpeechModel) {
+        if model == .hebrewParakeet {
+            cohereNanoChanged()
+        } else {
+            cohereMetalChanged()
         }
     }
 
@@ -134,6 +158,13 @@ extension DictationController {
                 self.syncMultilingualParakeet()
             } catch {
                 guard self.modelPrepGeneration == prepGen else { return }
+                if self.engine == .cohereMetal, fallbacksLeft > 0, !(error is CancellationError) {
+                    // Set aside until Try again: the engine Hex uses without it dictates.
+                    ParakeetLoadGuard(model: CohereMetalModel.loadGuardModel).setAside()
+                    CohereMetalDownload.shared.fail(UserFacingError.message(for: error, context: .model))
+                    self.prepareModel(fallbacksLeft: fallbacksLeft - 1)
+                    return
+                }
                 if self.preparingCohereNano, fallbacksLeft > 0, !(error is CancellationError) {
                     self.cohereNanoFailedToLoad(error)
                     self.prepareModel(fallbacksLeft: fallbacksLeft - 1)
@@ -256,7 +287,7 @@ extension DictationController {
         guard phase != .preparingModel else { return }
         modelPrepGeneration &+= 1
         let prepGen = modelPrepGeneration
-        let backgroundTime = BackgroundTime("Prepare the 14-language speech model")
+        let backgroundTime = BackgroundTime("Prepare the Hebrew speech model")
         Task {
             defer { backgroundTime.end() }
             let candidate = CohereNanoTranscriber(language: language, tokenID: tokenID)
