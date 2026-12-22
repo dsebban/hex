@@ -22,7 +22,7 @@ nonisolated enum DictationEngine: Equatable, Sendable {
         case .appleSpeech, .onDeviceRecognizer: "Apple Speech"
         case .parakeetV2: "Parakeet V2"
         case .parakeetUltra: "Parakeet Ultra"
-        case .cohereNano: "Hex Nano Hebrew"
+        case .cohereNano: "Hex Hebrew Parakeet"
         }
     }
 

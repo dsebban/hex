@@ -339,7 +339,7 @@ final class DictationSSOTTests: XCTestCase {
         XCTAssertEqual(DictationEngine.onDeviceRecognizer.displayName, "Apple Speech")
         XCTAssertEqual(DictationEngine.parakeetV2.displayName, "Parakeet V2")
         XCTAssertEqual(DictationEngine.parakeetUltra.displayName, "Parakeet Ultra")
-        XCTAssertEqual(DictationEngine.cohereNano.displayName, "Hex Nano Hebrew")
+        XCTAssertEqual(DictationEngine.cohereNano.displayName, "Hex Hebrew Parakeet")
 
         XCTAssertFalse(DictationEngine.undecided.isAppleSpeech)
         XCTAssertTrue(DictationEngine.appleSpeech.isAppleSpeech)

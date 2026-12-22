@@ -2,8 +2,8 @@ import Foundation
 import os
 
 /// Settings › Labs › Hebrew speech model transcriber inside `HEXMobile`.
-/// Mirrors `ParakeetUltraTranscriber`, backed by the pure-Swift Core ML `CohereNanoRuntime`
-/// running strictly on `.cpuAndNeuralEngine` from the shared App Group folder.
+/// Mirrors `ParakeetUltraTranscriber`, backed by `HebrewParakeetRuntime` (FluidAudio's Hebrew
+/// Parakeet) running on `.cpuAndNeuralEngine` from the shared App Group folder.
 actor CohereNanoTranscriber: LocalTranscribing {
     enum TranscriberError: HexDescribedError {
         case notPrepared
@@ -41,9 +41,9 @@ actor CohereNanoTranscriber: LocalTranscribing {
     nonisolated let engine: DictationEngine = .cohereNano
     let languageIdentifier: String
     let languageTokenID: Int32
-    private var runtime: CohereNanoRuntime?
+    private var runtime: HebrewParakeetRuntime?
     private(set) var lastTranscriptLanguage: String?
-    /// What the model did on the last dictation, for History (`CohereNanoRuntime.Report`).
+    /// What the model did on the last dictation, for History (`HebrewParakeetRuntime.Report`).
     private(set) var lastReport: String?
 
     init(language: String, tokenID: Int32) {
@@ -109,7 +109,7 @@ actor CohereNanoTranscriber: LocalTranscribing {
 
         progress.update { $0.startLoading(at: Date.now.timeIntervalSinceReferenceDate) }
         let created = try await Task.detached(priority: .userInitiated) {
-            try CohereNanoRuntime(installed: installed)
+            try await HebrewParakeetRuntime.load(installed: installed)
         }.value
         try Task.checkCancellation()
 
@@ -123,10 +123,9 @@ actor CohereNanoTranscriber: LocalTranscribing {
         guard let runtime else {
             throw TranscriberError.notPrepared
         }
-        let tokenID = languageTokenID
         lastTranscriptLanguage = nil
         let (text, report) = try await Task.detached(priority: .userInitiated) {
-            try runtime.transcribeReporting(audioURL: audioURL, languageTokenID: tokenID)
+            try await runtime.transcribeReporting(audioURL: audioURL)
         }.value
         lastReport = report.summary
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

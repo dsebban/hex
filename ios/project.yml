@@ -7,8 +7,9 @@ options:
   xcodeVersion: "2660"
 packages:
   FluidAudio:
-    url: https://github.com/FluidInference/FluidAudio.git
-    exactVersion: 0.18.5
+    # dsebban/FluidAudio hex-hebrew-0.18.5: 0.18.5 plus AsrModelVersion.hebrew (blank 9206).
+    url: https://github.com/dsebban/FluidAudio.git
+    revision: 51f9e5522c3395b244b2b73b8d2284e5ecfa964a
     # ASR/VAD only: omit FluidAudio's TTS (and its GPL/CC-BY-SA G2P bundle), Diarizer and
     # NemoTextProcessing binary target so HEX and HEXKeyboard stay lean.
     traits: []
@@ -29,8 +30,8 @@ targets:
       - HEXActivity
       - path: ../app/AppIcon.icon
         buildPhase: resources
-      # Personal builds bundle the Hex V4 Cohere Nano release (gitignored, ~420 MB).
-      - path: LocalModels/CohereTranscribe2Nano-hexv4-int8.zip
+      # Personal builds bundle the Hebrew Parakeet release (gitignored, ~570 MB).
+      - path: LocalModels/ParakeetTDT-he-int8.zip
         buildPhase: resources
         optional: true
     dependencies:
