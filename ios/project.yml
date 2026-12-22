@@ -13,6 +13,9 @@ packages:
     # ASR/VAD only: omit FluidAudio's TTS (and its GPL/CC-BY-SA G2P bundle), Diarizer and
     # NemoTextProcessing binary target so HEX and HEXKeyboard stay lean.
     traits: []
+  # Labs › Speech model: Cohere Nano (Metal).
+  CohereMetal:
+    path: ../vendor/cohere-metal
 settings:
   base:
     DEVELOPMENT_TEAM: 8U5K93VC74
@@ -34,8 +37,13 @@ targets:
       - path: LocalModels/ParakeetTDT-he-int8.zip
         buildPhase: resources
         optional: true
+      # What the downloaded cohere-metal weights hold (CohereMetalModel).
+      - path: ../vendor/cohere-metal/nano-q8q4
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: FluidAudio
+      - package: CohereMetal
       - target: HEXKeyboard
         embed: true
       - target: HEXWidgets

@@ -11,6 +11,7 @@ extension DictationController {
         let parakeetLoads = ParakeetLoadGuard()
         parakeetLoads.noteLaunch()
         let parakeetInterrupted = parakeetLoads.lastLoadWasInterrupted
+        if prepareCohereMetalAtLaunch() { return }
         if prepareCohereNanoAtLaunch() { return }
         if prepareMultilingualParakeetAtLaunch() { return }
         guard #available(iOS 26.0, *) else {
@@ -35,6 +36,17 @@ extension DictationController {
                 }
             }
         }
+    }
+
+    /// Labs › Speech model: Cohere Nano (Metal) at launch, once downloaded.
+    private func prepareCohereMetalAtLaunch() -> Bool {
+        guard #available(iOS 26.0, *), LabsSpeechModel.isCohereMetal else { return false }
+        ParakeetLoadGuard(model: CohereMetalModel.loadGuardModel).noteLaunch()
+        CohereMetalDownload.shared.startIfNeeded()
+        guard CohereMetalTranscriber.chosen() != nil else { return false }
+        engine = .cohereMetal
+        prepareModel()
+        return true
     }
 
     /// Settings › Dictation › Model: Multilingual at launch: true when Parakeet Ultra takes
@@ -191,7 +203,7 @@ extension DictationController {
             multilingualDownload.settle()
             return
         }
-        if engine == .cohereNano
+        if engine == .cohereNano || engine == .cohereMetal
             || (CohereNanoTranscriber.chosenLanguage(availableMemory: 0) != nil && CohereNanoModelStore.isInstalled()) {
             return
         }
@@ -237,7 +249,7 @@ extension DictationController {
         let hexModel: KeyboardParakeetPlan.Model? = switch engine {
         case .parakeetV2: .parakeetV2
         case .parakeetUltra: .parakeetUltra
-        case .undecided, .appleSpeech, .onDeviceRecognizer, .cohereNano: nil
+        case .undecided, .appleSpeech, .onDeviceRecognizer, .cohereNano, .cohereMetal: nil
         }
         guard let removed = SpeechModelChoice.unpicked(
             picked: .current,
@@ -334,7 +346,10 @@ extension DictationController {
     }
 
     static func defaultTranscriber() async -> any LocalTranscribing {
-        // Settings › Labs › Hebrew speech model takes precedence while enabled and ready.
+        // Labs › Speech model takes precedence while its model is ready.
+        if #available(iOS 26.0, *), let metal = CohereMetalTranscriber.chosen() {
+            return metal
+        }
         if let choice = CohereNanoTranscriber.chosenLanguage(),
            CohereNanoModelStore.isInstalled(),
            CohereNanoTranscriber.isCompiled {

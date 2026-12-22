@@ -141,6 +141,7 @@ struct HEXMobileApp: App {
                 TypingLMDownload.shared.startAutomaticallyIfNeeded()
                 // Settings › Labs › Hebrew speech model: downloads on Wi-Fi when opted in.
                 CohereNanoDownload.shared.startAutomaticallyIfNeeded()
+                CohereMetalDownload.shared.startIfNeeded()
             }
         }
         #endif

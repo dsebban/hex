@@ -220,6 +220,46 @@ struct AcknowledgementsView: View {
             """
         ),
         Entry(
+            title: "Hebrew Parakeet",
+            body: """
+            Labs › Speech model: Hebrew Parakeet is thewh1teagle's Hebrew fine-tune of NVIDIA's \
+            Parakeet TDT 0.6B v3 (huggingface.co/thewh1teagle/parakeet-tdt-0.6b-v3-he), licensed \
+            under Creative Commons Attribution 4.0 International \
+            (creativecommons.org/licenses/by/4.0). Hex converts it to Core ML and stores the \
+            encoder's weights as 8-bit integers.
+            """
+        ),
+        Entry(
+            title: "Cohere Transcribe 2.0 Nano and cohere-metal",
+            body: """
+            Labs › Speech model: Cohere Nano (Metal) downloads Cohere's Transcribe 2.0 Nano \
+            (Apache License 2.0, apache.org/licenses/LICENSE-2.0) with its weights stored as 8-bit \
+            and 4-bit integers, and runs it on cohere-metal \
+            (github.com/BradleyFarquharson/cohere-metal).
+
+            MIT License
+
+            Copyright (c) 2026 Bradley Farquharson
+
+            Permission is hereby granted, free of charge, to any person obtaining a copy of this \
+            software and associated documentation files (the "Software"), to deal in the \
+            Software without restriction, including without limitation the rights to use, copy, \
+            modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, \
+            and to permit persons to whom the Software is furnished to do so, subject to the \
+            following conditions:
+
+            The above copyright notice and this permission notice shall be included in all \
+            copies or substantial portions of the Software.
+
+            THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, \
+            INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A \
+            PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT \
+            HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF \
+            CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE \
+            OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+            """
+        ),
+        Entry(
             title: "FluidAudio and fastcluster",
             body: """
             On-device Parakeet speech recognition runs through FluidAudio by FluidInference \

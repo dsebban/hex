@@ -48,6 +48,30 @@ extension DictationController {
         }
     }
 
+    /// Labs › Speech model picked, downloaded, removed or retried for Cohere Nano (Metal): Hex
+    /// prepares the engine it picks now. The engine in use keeps dictating while it downloads.
+    func cohereMetalChanged() {
+        switch phase {
+        case .recording, .transcribing, .requestingPermission:
+            pendingLanguagePreparation = true
+        case .modelRequired, .preparingModel, .ready, .failed:
+            if engine == .cohereNano || engine == .cohereMetal {
+                // Frees the model in memory before another loads.
+                transcriber = ParakeetTranscriber()
+                isModelReady = false
+            }
+            prepareModel()
+        }
+    }
+
+    func speechModelPicked(_ model: LabsSpeechModel) {
+        if model == .hebrewParakeet {
+            cohereNanoChanged()
+        } else {
+            cohereMetalChanged()
+        }
+    }
+
     func multilingualParakeetChanged() {
         let settings = MultilingualParakeetSettings()
         if settings.isEnabled {
@@ -134,6 +158,13 @@ extension DictationController {
                 self.syncMultilingualParakeet()
             } catch {
                 guard self.modelPrepGeneration == prepGen else { return }
+                if self.engine == .cohereMetal, fallbacksLeft > 0, !(error is CancellationError) {
+                    // Set aside until Try again: the engine Hex uses without it dictates.
+                    ParakeetLoadGuard(model: CohereMetalModel.loadGuardModel).setAside()
+                    CohereMetalDownload.shared.fail(UserFacingError.message(for: error, context: .model))
+                    self.prepareModel(fallbacksLeft: fallbacksLeft - 1)
+                    return
+                }
                 if self.preparingCohereNano, fallbacksLeft > 0, !(error is CancellationError) {
                     self.cohereNanoFailedToLoad(error)
                     self.prepareModel(fallbacksLeft: fallbacksLeft - 1)

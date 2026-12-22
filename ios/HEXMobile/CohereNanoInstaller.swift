@@ -176,7 +176,7 @@ nonisolated enum CohereNanoInstaller {
     }
 }
 
-private nonisolated final class CohereNanoArchiveWriter: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+nonisolated final class CohereNanoArchiveWriter: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private let url: URL
     private let offset: Int64
