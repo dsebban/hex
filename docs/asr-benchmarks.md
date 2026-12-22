@@ -4,7 +4,7 @@ How we compare Hex's Hebrew + English Nano with the stock Cohere Transcribe 2.0 
 
 | Model | What it is |
 |---|---|
-| **Hex Nano (He+En)** | Cohere Transcribe 2.0 Nano with 1,500 added Hebrew tokens, fine-tuned on Hebrew and English. The model Hex ships today. |
+| **Hex Nano (He+En)** | Cohere Transcribe 2.0 Nano with 1,500 added Hebrew tokens, fine-tuned on Hebrew and English. Retired: Hebrew Parakeet replaced it. |
 | **Stock 2B** | `CohereLabs/cohere-transcribe-2.0`, unmodified. Its tokenizer has no Hebrew pieces. |
 
 All results below come from the same build path the desktop app uses: an 8-bit (`Q8_0`) GGUF decoded by transcribe.cpp's `transcribe-cli` on Metal with automatic language detection (`--timestamps none`), on an Apple Silicon Mac. Intervals are 95% bootstrap intervals over speakers, or over clips where speakers are unknown.
