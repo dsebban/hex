@@ -473,6 +473,21 @@ pub fn log_launch() {
     );
 }
 
+/// The labs this fork turns on by default, for AirPods dictation.
+#[cfg(test)]
+pub(crate) const ON_BY_DEFAULT: [Feature; 2] =
+    [Feature::KeepBluetoothMicWarm, Feature::AirpodsStereo];
+
+/// The default settings without [`ON_BY_DEFAULT`], to try one lab at a time.
+#[cfg(test)]
+pub(crate) fn settings_with_every_lab_off() -> crate::app_settings::AppSettings {
+    let mut settings = crate::app_settings::AppSettings::default();
+    for feature in ON_BY_DEFAULT {
+        feature.set(&mut settings, false);
+    }
+    settings
+}
+
 #[cfg(test)]
 mod tests {
     use super::cli::resolve;
@@ -520,12 +535,13 @@ mod tests {
     }
 
     #[test]
-    fn every_feature_is_off_by_default_and_round_trips() {
+    fn every_feature_has_its_default_and_round_trips() {
         let mut settings = AppSettings::default();
         for feature in Feature::ALL {
-            assert!(
-                !feature.on(&settings),
-                "{} is on by default",
+            assert_eq!(
+                feature.on(&settings),
+                ON_BY_DEFAULT.contains(&feature),
+                "{}'s default",
                 feature.name()
             );
             assert_eq!(Feature::from_name(feature.name()), Some(feature));
@@ -1156,15 +1172,16 @@ mod tests {
     fn every_labs_feature_encodes_independently_in_the_switch_bank() {
         let default_bank = encode_where(&LabsSettings::default(), |_| true);
         for feature in Feature::ALL {
-            assert!(
-                !default_bank.is_on(feature),
-                "{} is set in the default bank",
+            assert_eq!(
+                default_bank.is_on(feature),
+                ON_BY_DEFAULT.contains(&feature),
+                "{} in the default bank",
                 feature.name()
             );
         }
 
         for feature in Feature::ALL {
-            let mut settings = AppSettings::default();
+            let mut settings = settings_with_every_lab_off();
             feature.set(&mut settings, true);
             let stored_in_labs = feature.on_labs(&settings.labs);
             let unrestricted = encode_where(&settings.labs, |_| true);

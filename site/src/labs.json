@@ -1325,17 +1325,6 @@
       "title": "Leave dictation out of meetings"
     },
     {
-      "added": "2026-12-16",
-      "group": "models",
-      "groupTitle": "Models",
-      "id": "speechify-dictation",
-      "oses": [
-        "macos"
-      ],
-      "summary": "Hex sends English dictations to Speechify, which writes them out with punctuation and without filler words. Other languages stay on this Mac. Needs a Speechify API key.",
-      "title": "English dictation with Speechify"
-    },
-    {
       "added": "2026-12-17",
       "group": "models",
       "groupTitle": "Models",
@@ -1345,6 +1334,17 @@
       ],
       "summary": "When your network's proxy asks for a sign-in, Hex signs in with your Windows account so model downloads get through.",
       "title": "Sign in to proxies with Windows"
+    },
+    {
+      "added": "2026-12-16",
+      "group": "models",
+      "groupTitle": "Models",
+      "id": "speechify-dictation",
+      "oses": [
+        "macos"
+      ],
+      "summary": "Hex sends English dictations to Speechify, which writes them out with punctuation and without filler words. Other languages stay on this Mac. Needs a Speechify API key.",
+      "title": "English dictation with Speechify"
     },
     {
       "added": "2026-12-18",

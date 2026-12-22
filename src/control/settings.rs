@@ -1183,8 +1183,8 @@ mod tests {
                 key.kind
             );
 
-            let default = AppSettings::default();
-            assert!(!feature.on(&default), "{} defaults on", feature.name());
+            let default = crate::labs::settings_with_every_lab_off();
+            assert!(!feature.on(&default), "{} stays on", feature.name());
             assert_eq!(
                 get(&default, name).unwrap()[0].value,
                 Value::Bool(false),

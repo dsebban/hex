@@ -1387,9 +1387,13 @@ mod tests {
         // .cargo/config.toml). Another quantization needs its type added
         // there, or Vulkan aborts.
         for model in MODELS {
-            if let ModelRuntime::Gguf(artifact) = &model.runtime {
+            if let ModelRuntime::Gguf(artifact) = &model.runtime
+                // Not a GGUF: cohere-metal reads it, on Macs only.
+                && !artifact.is_cohere_metal()
+            {
                 assert!(
                     artifact.filename.ends_with("-Q8_0.gguf")
+                        || artifact.filename.ends_with(".q8_0.gguf")
                         || artifact.filename == "ggml-model-q5_0.bin",
                     "{} needs its tensor types in GGML_VULKAN_SHADER_TYPES",
                     artifact.filename
@@ -1453,10 +1457,17 @@ mod tests {
             })
             .chain([&SPEECH_DETECTOR_ARTIFACT]);
         for artifact in artifacts {
-            let url = format!(
-                "https://huggingface.co/{}/tree/{}",
-                artifact.repository, artifact.revision
-            );
+            let url = if artifact.is_cohere_metal() {
+                format!(
+                    "https://github.com/{}/releases/tag/{}",
+                    artifact.repository, artifact.revision
+                )
+            } else {
+                format!(
+                    "https://huggingface.co/{}/tree/{}",
+                    artifact.repository, artifact.revision
+                )
+            };
             assert!(
                 notices.contains(&url),
                 "{} ({}) is missing from THIRD_PARTY_NOTICES.md",

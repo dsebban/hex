@@ -275,7 +275,8 @@ Bradley Farquharson's cohere-metal
 Metal engine in `vendor/cohere-metal` that runs Cohere Transcribe 2.0 Nano. The
 MIT License; its text is in `vendor/cohere-metal/LICENSE`.
 
-Hex downloads `cohere-transcribe-2.0-nano-metal-q8q4.bin`,
+Hex downloads `cohere-transcribe-2.0-nano-metal-q8q4.bin` from
+https://github.com/dsebban/hex/releases/tag/cohere-metal-nano-q8q4-1. It is
 `CohereLabs/cohere-transcribe-2.0-nano` exported and quantized with that
 project's `tools/export.py`. The Apache License 2.0:
 https://www.apache.org/licenses/LICENSE-2.0

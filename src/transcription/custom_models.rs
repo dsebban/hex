@@ -1692,7 +1692,10 @@ mod tests {
         // Someone whose in-app download fails can add the catalog's own file
         // instead (#3859), so no catalog family is refused as foreign.
         for model in super::super::models::MODELS {
-            if let ModelRuntime::Gguf(artifact) = &model.runtime {
+            if let ModelRuntime::Gguf(artifact) = &model.runtime
+                // Not a GGUF, so there is no header to import it by.
+                && !artifact.is_cohere_metal()
+            {
                 let known = ARCHITECTURES
                     .iter()
                     .any(|(name, _)| *name == artifact.architecture);
