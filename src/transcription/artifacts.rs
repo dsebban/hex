@@ -187,17 +187,20 @@ pub(super) const COHERE_METAL_NANO_ARTIFACT: GgufArtifact = GgufArtifact {
     architecture: super::definitions::COHERE_METAL,
     variant: Cow::Borrowed("cohere-transcribe-2.0-nano"),
 };
-// thewh1teagle's Hebrew fine-tune of Parakeet TDT 0.6B v3 (CC-BY-4.0), its
-// author's own Q8_0 file: the same weights the iPhone app runs in Core ML.
+// thewh1teagle's Hebrew fine-tune of Parakeet TDT 0.6B v3 (CC-BY-4.0) at
+// 0037204, the weights the iPhone app runs in Core ML. Converted to Q8_0 with
+// transcribe.cpp's Parakeet converter: the author's own GGUF is laid out for
+// another runtime. The repository and revision are this fork's GitHub release
+// and its tag.
 pub(super) const PARAKEET_HEBREW_ARTIFACT: GgufArtifact = GgufArtifact {
-    filename: Cow::Borrowed("parakeet-tdt-0.6b-v3-he.q8_0.gguf"),
+    filename: Cow::Borrowed("parakeet-tdt-0.6b-v3-he-Q8_0.gguf"),
     stored_as: None,
-    revision: "003720491ed0d2699a4c9e204b9ca19d6f1fe8a1",
-    repository: "thewh1teagle/parakeet-tdt-0.6b-v3-he",
-    bytes: 716_488_864,
-    sha256: Cow::Borrowed("0fdb179382f73b11d65fe69c21b70468d1b4f0f83c2656385ceeb9fa3d518231"),
+    revision: "parakeet-hebrew-q8-1",
+    repository: "dsebban/hex",
+    bytes: 740_915_264,
+    sha256: Cow::Borrowed("81412d3582a415e471a2cf45046dc7d3382ca56eddcc54951c320a39bcf0013c"),
     architecture: "parakeet",
-    variant: Cow::Borrowed("tdt-0.6b-v3-he"),
+    variant: Cow::Borrowed("tdt-0.6b-parakeet-tdt-0.6b-v3-he"),
 };
 // Conway Research's Parakeet TDT v3 fine-tunes (CC-BY-4.0), converted to
 // Q8_0 with transcribe.cpp's Parakeet converter; each repository holds the

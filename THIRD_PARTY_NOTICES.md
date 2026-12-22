@@ -283,10 +283,12 @@ https://www.apache.org/licenses/LICENSE-2.0
 
 ## Hebrew Parakeet
 
-thewh1teagle's `parakeet-tdt-0.6b-v3-he`, a Hebrew fine-tune of NVIDIA's
-Parakeet TDT 0.6B v3. Creative Commons Attribution 4.0. Hex downloads
-`parakeet-tdt-0.6b-v3-he.q8_0.gguf` from
-https://huggingface.co/thewh1teagle/parakeet-tdt-0.6b-v3-he/tree/003720491ed0d2699a4c9e204b9ca19d6f1fe8a1
+thewh1teagle's `parakeet-tdt-0.6b-v3-he`
+(https://huggingface.co/thewh1teagle/parakeet-tdt-0.6b-v3-he at 0037204), a
+Hebrew fine-tune of NVIDIA's Parakeet TDT 0.6B v3. Creative Commons Attribution
+4.0. Hex downloads `parakeet-tdt-0.6b-v3-he-Q8_0.gguf`, converted to GGUF and
+quantized with transcribe.cpp's Parakeet converter, from
+https://github.com/dsebban/hex/releases/tag/parakeet-hebrew-q8-1
 
 License: https://creativecommons.org/licenses/by/4.0/
 

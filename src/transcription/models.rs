@@ -1393,7 +1393,6 @@ mod tests {
             {
                 assert!(
                     artifact.filename.ends_with("-Q8_0.gguf")
-                        || artifact.filename.ends_with(".q8_0.gguf")
                         || artifact.filename == "ggml-model-q5_0.bin",
                     "{} needs its tensor types in GGML_VULKAN_SHADER_TYPES",
                     artifact.filename
@@ -1457,7 +1456,7 @@ mod tests {
             })
             .chain([&SPEECH_DETECTOR_ARTIFACT]);
         for artifact in artifacts {
-            let url = if artifact.is_cohere_metal() {
+            let url = if artifact.is_on_github() {
                 format!(
                     "https://github.com/{}/releases/tag/{}",
                     artifact.repository, artifact.revision

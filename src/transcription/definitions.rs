@@ -156,8 +156,7 @@ impl GgufArtifact {
 
     /// The artifact's pinned URL under `endpoint` (no trailing slash).
     pub(super) fn download_url_from(&self, endpoint: &str) -> String {
-        // Exported for cohere-metal by this fork and kept on its releases.
-        if self.is_cohere_metal() {
+        if self.is_on_github() {
             return format!(
                 "https://github.com/{}/releases/download/{}/{}",
                 self.repository, self.revision, self.filename
@@ -167,6 +166,11 @@ impl GgufArtifact {
             "{endpoint}/{}/resolve/{}/{}",
             self.repository, self.revision, self.filename
         )
+    }
+
+    /// Converted by this fork and kept on its GitHub releases.
+    pub fn is_on_github(&self) -> bool {
+        self.repository == "dsebban/hex"
     }
 
     /// Weights for cohere-metal ([`crate::cohere_metal`]), which
