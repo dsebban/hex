@@ -5,6 +5,8 @@ use super::*;
 
 use crate::caps_lock_dictation::{CapsAction, CapsState, press_action};
 
+mod keyboard_away;
+
 #[derive(Debug)]
 enum State {
     Idle {
@@ -702,11 +704,7 @@ impl DictationHotkey {
     // Suspended shortcut matching must still observe releases of previously held keys.
     pub fn track_key_state(&mut self, event: InputEvent, at: CaptureInstant) -> Option<bool> {
         if matches!(event, InputEvent::KeyboardAway) {
-            self.held.clear();
-            self.physical_key_downs.clear();
-            self.modifier_history = ModifierHistory::reset(at);
-            self.function_modifier = (at, None);
-            self.chord_break_at = None;
+            self.forget_keyboard(at);
             return None;
         }
         if let InputEvent::Key { code, .. } | InputEvent::PhysicalKeyDown { code, .. } = event
@@ -902,16 +900,7 @@ impl DictationHotkey {
     fn process_event(&mut self, event: InputEvent, now: CaptureInstant) -> Option<HotkeyAction> {
         self.stale_keys_neutral_since = None;
         if matches!(event, InputEvent::KeyboardAway) {
-            // A held trigger may never get its release. End it without
-            // turning a short press into a lock. Hands-free (including CLI)
-            // has no release to lose and remains controllable on return.
-            self.track_key_state(event, now);
-            if self.is_locked() {
-                return None;
-            }
-            let held = self.is_holding();
-            self.state = State::IDLE;
-            return held.then_some(HotkeyAction::Finish);
+            return self.keyboard_left(now);
         }
         if matches!(event, InputEvent::TapDisabled) {
             let was_recording = self.is_recording();
