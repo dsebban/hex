@@ -22,6 +22,7 @@ fn test_tap_context(takes_escape: bool) -> (EventTapContext, mpsc::Receiver<Obse
             PendingInputEvents::default(),
             ListenerWake::default(),
         )),
+        keyboard_away: || false,
         activity: InputActivity::default(),
         policy: Arc::new(Mutex::new(TapPolicy::for_listener(
             false,
@@ -40,6 +41,55 @@ fn test_tap_context(takes_escape: bool) -> (EventTapContext, mpsc::Receiver<Obse
         function_held: AtomicBool::new(false),
     };
     (context, receiver)
+}
+
+#[test]
+fn universal_control_handoff_breaks_double_taps_and_finishes_holds_but_keeps_cli_lock() {
+    let now = capture_time();
+    let at = |ms| now + Duration::from_millis(ms);
+    let mut hotkey = test_hotkey(false, now);
+    let press = InputEvent::Flags(OPTION_KEY_MASK);
+    let release = InputEvent::Flags(0);
+    assert_eq!(hotkey.process(press, now), Some(HotkeyAction::Start));
+    assert_eq!(hotkey.process(release, at(60)), Some(HotkeyAction::Finish));
+    assert_eq!(hotkey.process(InputEvent::KeyboardAway, at(80)), None);
+    assert_eq!(hotkey.process(press, at(110)), Some(HotkeyAction::Start));
+    assert_eq!(hotkey.process(release, at(160)), Some(HotkeyAction::Finish));
+    assert_eq!(hotkey.process(press, at(900)), Some(HotkeyAction::Start));
+    assert_eq!(
+        hotkey.process(InputEvent::KeyboardAway, at(1500)),
+        Some(HotkeyAction::Finish)
+    );
+    assert!(hotkey.lock());
+    assert_eq!(hotkey.process(InputEvent::KeyboardAway, at(1600)), None);
+    assert!(hotkey.is_locked());
+    assert_eq!(hotkey.process(press, at(1800)), Some(HotkeyAction::Finish));
+}
+
+#[test]
+fn universal_control_forwarded_keys_pass_through_without_dictating() {
+    let (mut context, receiver) = test_tap_context(true);
+    context.keyboard_away = || true;
+    let now = capture_time();
+    let mut hotkey = test_hotkey(false, now);
+    // Drive the callback locally; neither post a key nor start audio.
+    for (kind, flags) in [(EVENT_FLAGS_CHANGED, OPTION_KEY_MASK), (EVENT_KEY_DOWN, 0)] {
+        // SAFETY: the event and context live through the callback.
+        unsafe {
+            let event = CGEventCreate(ptr::null_mut());
+            assert!(!event.is_null());
+            CGEventSetType(event, kind);
+            CGEventSetTimestamp(event, now.as_nanos());
+            CGEventSetFlags(event, flags);
+            CGEventSetIntegerValueField(event, KEYBOARD_EVENT_KEYCODE, 0);
+            let returned = event_callback(ptr::null_mut(), kind, event, (&raw mut context).cast());
+            CFRelease(event.cast_const());
+            assert_eq!(returned, event);
+        }
+        for edge in receiver.try_iter() {
+            assert_eq!(hotkey.process(edge.event, edge.capture_at), None);
+        }
+    }
 }
 
 // Drive the real callback without installing a tap or posting global input.

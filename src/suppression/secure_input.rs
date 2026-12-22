@@ -430,7 +430,12 @@ fn poll() {
     // SAFETY: a read-only HIToolbox query.
     let secure = enabled();
     let sink = sink();
-    let wanted = if secure && sink.is_some() && !crate::app_settings::shortcuts_suspended() {
+    // Sample even outside secure input: a handoff can take a held key's
+    // release with it without another event reaching this Mac.
+    let local = sink
+        .as_ref()
+        .is_some_and(|sink| !sink.keyboard_away(super::universal_control::keyboard_away));
+    let wanted = if secure && local && !crate::app_settings::shortcuts_suspended() {
         chords(crate::app_settings::runtime_hotkeys(), screenshot_hotkeys())
     } else {
         Vec::new()
@@ -582,6 +587,9 @@ unsafe extern "C" fn on_hot_key(
 }
 
 fn deliver(chord: Chord, down: bool) {
+    if super::universal_control::keyboard_away() {
+        return;
+    }
     // SAFETY: a read-only CoreGraphics state query.
     let current = crate::app_settings::normalized_modifier_flags(
         unsafe { CGEventSourceFlagsState(COMBINED_SESSION_STATE) },

@@ -5,6 +5,8 @@ use super::*;
 
 use crate::caps_lock_dictation::{CapsAction, CapsState, press_action};
 
+mod keyboard_away;
+
 #[derive(Debug)]
 enum State {
     Idle {
@@ -701,6 +703,10 @@ impl DictationHotkey {
 
     // Suspended shortcut matching must still observe releases of previously held keys.
     pub fn track_key_state(&mut self, event: InputEvent, at: CaptureInstant) -> Option<bool> {
+        if matches!(event, InputEvent::KeyboardAway) {
+            self.forget_keyboard(at);
+            return None;
+        }
         if let InputEvent::Key { code, .. } | InputEvent::PhysicalKeyDown { code, .. } = event
             && is_own_globe_key(code, self.binding)
         {
@@ -767,6 +773,7 @@ impl DictationHotkey {
             InputEvent::Flags(_)
             | InputEvent::PhysicalKeyDown { .. }
             | InputEvent::MouseDown
+            | InputEvent::KeyboardAway
             | InputEvent::TapDisabled => false,
         })
     }
@@ -839,7 +846,7 @@ impl DictationHotkey {
             InputEvent::Flags(flags) | InputEvent::Key { flags, .. } => {
                 !self.binding.required_modifiers_down(flags)
             }
-            InputEvent::TapDisabled => true,
+            InputEvent::KeyboardAway | InputEvent::TapDisabled => true,
             InputEvent::PhysicalKeyDown { .. } | InputEvent::MouseDown => false,
         };
         match action {
@@ -892,6 +899,9 @@ impl DictationHotkey {
 
     fn process_event(&mut self, event: InputEvent, now: CaptureInstant) -> Option<HotkeyAction> {
         self.stale_keys_neutral_since = None;
+        if matches!(event, InputEvent::KeyboardAway) {
+            return self.keyboard_left(now);
+        }
         if matches!(event, InputEvent::TapDisabled) {
             let was_recording = self.is_recording();
             let now = CaptureInstant::now();
@@ -1040,6 +1050,7 @@ impl DictationHotkey {
             InputEvent::Flags(flags) | InputEvent::Key { flags, .. } => Some(flags),
             InputEvent::PhysicalKeyDown { .. }
             | InputEvent::MouseDown
+            | InputEvent::KeyboardAway
             | InputEvent::TapDisabled => None,
         };
         let trigger_down = flags.is_some_and(|flags| {
@@ -1282,6 +1293,7 @@ impl DictationHotkey {
             }
             InputEvent::PhysicalKeyDown { .. }
             | InputEvent::MouseDown
+            | InputEvent::KeyboardAway
             | InputEvent::TapDisabled => false,
         }
     }
