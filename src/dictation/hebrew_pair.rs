@@ -1,33 +1,34 @@
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 //! Personal fork: a Hebrew dictation that comes back in Latin letters is
-//! transcribed again with the English model.
+//! transcribed again with an English model.
 //!
-//! Cohere Transcribe 2 supports 14 languages and has no Hebrew, so this build
-//! runs a Hebrew fine-tune of the Nano for Hebrew. The fine-tune learned Hebrew
-//! by giving up some English accuracy (word error rate went from 4.6% to
-//! 10.8%), and it writes English speech in Latin letters. So when a dictation
-//! asked for Hebrew (`he`) comes back with Latin letters and no Hebrew ones,
-//! the clip is transcribed once more with the stock English Nano, which keeps
-//! its accuracy, and that text is used.
+//! The Hebrew models are fine-tunes that gave up English accuracy for Hebrew,
+//! and they write English speech in Latin letters. So when a dictation asked
+//! for Hebrew (`he`) comes back with Latin letters and no Hebrew ones, the clip
+//! is transcribed once more with an installed Cohere Transcribe 2 Nano, and
+//! that text is used.
 //!
 //! The English model is loaded once, beside the dictation model, and kept for
-//! later dictations: on a Mac both Nanos together take about a gigabyte.
+//! later dictations: on a Mac the two together take about a gigabyte.
 
 use crate::transcription::models::TranscriptionModelId;
 
-/// The English model a rescued dictation runs on: the stock Cohere Transcribe 2
-/// Nano, the same family and size as the Hebrew fine-tune it sits beside.
-pub(crate) const ENGLISH: TranscriptionModelId = TranscriptionModelId::CohereTranscribe2Nano;
+/// The English models a rescued dictation can run on, the first installed one
+/// first: Cohere Transcribe 2 Nano on cohere-metal, then on transcribe.cpp.
+const ENGLISH: [TranscriptionModelId; 2] = [
+    TranscriptionModelId::CohereMetalNano,
+    TranscriptionModelId::CohereTranscribe2Nano,
+];
 
 /// The language a Hebrew dictation is asked for.
 pub(crate) const HEBREW: &str = "he";
 
 /// Whether dictations from `model` can be rescued by the English model: Apple
-/// Speech holds no GGUF model of Hex's, and the English model itself has
-/// nothing to gain from a second pass.
+/// Speech holds no model of Hex's, and an English model itself has nothing to
+/// gain from a second pass.
 pub(crate) fn pairs_with(model: TranscriptionModelId) -> bool {
-    !matches!(model, TranscriptionModelId::AppleSpeech | ENGLISH)
+    model != TranscriptionModelId::AppleSpeech && !ENGLISH.contains(&model)
 }
 
 /// Whether `text` has Latin letters and no Hebrew ones.
@@ -49,25 +50,69 @@ pub(crate) fn rescues(language: &str, text: &str) -> bool {
     language == HEBREW && is_latin_only(text)
 }
 
-/// Transcribes `clip` with the English model, when it is installed. `None`
-/// when it isn't, the run fails, or it returns no text: the caller keeps the
+/// Whether a dictation's clip is kept for [`reconsider`]: one asked for Hebrew
+/// from a model English can rescue, or, with Labs › English dictation with
+/// Speechify, any of a person's own (never a `/dictations` API capture).
+pub(crate) fn keeps_clip(language: &str, model: TranscriptionModelId, service: bool) -> bool {
+    (language == HEBREW && pairs_with(model)) || (crate::labs::speechify_dictation() && !service)
+}
+
+/// Replaces an English dictation's `text`, `language`, and model with
+/// Speechify's or the English model's, when one of them takes it.
+#[cfg(target_os = "macos")]
+pub(crate) fn reconsider(
+    context: &mut super::context::ContextSnapshot,
+    text: &mut String,
+    language: &mut String,
+    clip: Option<Vec<f32>>,
+) {
+    let heard = context.heard_language.as_deref();
+    let Some(clip) = super::speechify::replace(text, language, heard, clip) else {
+        return;
+    };
+    if !context.transcription_model.is_some_and(pairs_with) || !rescues(language, text) {
+        return;
+    }
+    let rescued = super::vocabulary::for_dictation(|| {
+        super::vocabulary::for_capture(&context.screen_terms, || transcribe(clip))
+    });
+    if let Some((model, english)) = rescued {
+        tracing::info!(
+            hebrew_letters = false,
+            "re-transcribed the dictation with the English model"
+        );
+        context.transcription_model = Some(model);
+        *text = english;
+        *language = "en".into();
+    }
+}
+
+/// Transcribes `clip` with an installed English model, and says which. `None`
+/// when there is none, the run fails, or it returns no text: the caller keeps the
 /// Hebrew model's text.
 #[cfg(target_os = "macos")]
-pub(crate) fn transcribe(clip: Vec<f32>) -> Option<String> {
+fn transcribe(clip: Vec<f32>) -> Option<(TranscriptionModelId, String)> {
     use crate::transcription::models::{TranscriptionSelection, definition, is_installed};
 
     let mut slot = ENGLISH_MODEL
         .lock()
         .unwrap_or_else(|error| error.into_inner());
-    if !is_installed(&definition(ENGLISH), "en") {
+    let Some(english) = ENGLISH.into_iter().find(|model| {
+        let model = definition(*model);
+        model.available() && is_installed(&model, "en")
+    }) else {
         *slot = None;
         return None;
-    }
-    if slot.is_none() {
-        let selection = TranscriptionSelection {
-            model: ENGLISH,
-            language: "en".into(),
-        };
+    };
+    let selection = TranscriptionSelection {
+        model: english,
+        language: "en".into(),
+    };
+    if !slot
+        .as_ref()
+        .is_some_and(|loaded| loaded.matches_selection(&selection))
+    {
+        *slot = None;
         let model = crate::transcription::Transcriber::load_selection(&selection)
             .inspect_err(|error| {
                 tracing::warn!(
@@ -89,6 +134,7 @@ pub(crate) fn transcribe(clip: Vec<f32>) -> Option<String> {
         .ok()
         .map(|text| text.trim().to_string())
         .filter(|text| !text.is_empty())
+        .map(|text| (english, text))
 }
 
 /// The English model, loaded once and kept beside the dictation model.
@@ -120,13 +166,15 @@ mod tests {
     }
 
     #[test]
-    fn apple_speech_and_english_nano_never_pair() {
+    fn apple_speech_and_the_english_models_never_pair() {
         assert!(!pairs_with(TranscriptionModelId::AppleSpeech));
         assert!(!pairs_with(TranscriptionModelId::CohereTranscribe2Nano));
+        assert!(!pairs_with(TranscriptionModelId::CohereMetalNano));
         let custom = TranscriptionModelId::Custom(
             CustomModelId::parse("custom-0123456789abcdef").expect("16 hex digits"),
         );
         assert!(pairs_with(custom));
+        assert!(pairs_with(TranscriptionModelId::ParakeetHebrew));
         assert!(pairs_with(TranscriptionModelId::IvritWhisperLargeV3Turbo));
         assert!(pairs_with(TranscriptionModelId::WhisperLargeV3Turbo));
     }

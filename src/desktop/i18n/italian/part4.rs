@@ -624,4 +624,8 @@ pub(super) const TRANSLATIONS: &[(&str, &str)] = &[
     ("Sign in to proxies with Windows", "Accedi ai proxy con Windows"),
     ("When your network's proxy asks for a sign-in, Hex signs in with your Windows account so model downloads get through.", "Quando il proxy della tua rete richiede l'accesso, Hex accede con il tuo account Windows così i download dei modelli vanno a buon fine."),
     ("Hex is recording from another sound card, not this microphone. Install pipewire-alsa, then restart Hex.", "Hex sta registrando da un'altra scheda audio, non da questo microfono. Installa pipewire-alsa, poi riavvia Hex."),
+    ("Cohere 2.0 Nano on a faster Mac engine. No Hebrew", "Cohere 2.0 Nano su un motore più veloce per Mac. Senza ebraico"),
+    ("Parakeet, tuned for Hebrew", "Parakeet, ottimizzato per l'ebraico"),
+    ("English dictation with Speechify", "Dettatura in inglese con Speechify"),
+    ("Hex sends English dictations to Speechify, which writes them out with punctuation and without filler words. Other languages stay on this Mac. Needs a Speechify API key.", "Hex invia le dettature in inglese a Speechify, che le scrive con la punteggiatura e senza intercalari. Le altre lingue restano su questo Mac. Richiede una chiave API di Speechify."),
 ];

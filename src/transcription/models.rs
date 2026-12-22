@@ -43,6 +43,8 @@ pub enum TranscriptionModelId {
     CohereTranscribe,
     CohereTranscribe2,
     CohereTranscribe2Nano,
+    CohereMetalNano,
+    ParakeetHebrew,
     UnderdogBark3Pro,
     UnderdogBark3Clean,
     ParakeetUltra,
@@ -84,6 +86,8 @@ impl TranscriptionModelId {
             Self::CohereTranscribe => "cohere_transcribe",
             Self::CohereTranscribe2 => "cohere_transcribe_2",
             Self::CohereTranscribe2Nano => "cohere_transcribe_2_nano",
+            Self::CohereMetalNano => "cohere_metal_nano",
+            Self::ParakeetHebrew => "parakeet_hebrew",
             Self::UnderdogBark3Pro => "underdog_bark_3_pro",
             Self::UnderdogBark3Clean => "underdog_bark_3_clean",
             Self::ParakeetUltra => "parakeet_ultra",
@@ -127,6 +131,8 @@ impl FromStr for TranscriptionModelId {
             "cohere_transcribe" => Ok(Self::CohereTranscribe),
             "cohere_transcribe_2" => Ok(Self::CohereTranscribe2),
             "cohere_transcribe_2_nano" => Ok(Self::CohereTranscribe2Nano),
+            "cohere_metal_nano" => Ok(Self::CohereMetalNano),
+            "parakeet_hebrew" => Ok(Self::ParakeetHebrew),
             "underdog_bark_3_pro" => Ok(Self::UnderdogBark3Pro),
             "underdog_bark_3_clean" => Ok(Self::UnderdogBark3Clean),
             "parakeet_ultra" => Ok(Self::ParakeetUltra),
@@ -256,7 +262,8 @@ pub(crate) fn choices_for_runtime(language: &str) -> Vec<ModelChoice> {
     use Recommendation::{Fastest, MostAccurate, Recommended, Vocabulary};
     use TranscriptionModelId::{
         CohereTranscribe2, GigaAmV3, IvritWhisperLargeV3Turbo, KbWhisperMedium, NbWhisperMedium,
-        ParakeetUnifiedEnglish, ParakeetV3, Qwen3Asr06B, Qwen3Asr17B, WhisperLargeV3Turbo,
+        ParakeetHebrew, ParakeetUnifiedEnglish, ParakeetV3, Qwen3Asr06B, Qwen3Asr17B,
+        WhisperLargeV3Turbo,
     };
     let choices: &[(TranscriptionModelId, Recommendation)] = match language {
         AUTO_LANGUAGE => &[(WhisperLargeV3Turbo, Recommended), (Qwen3Asr06B, Fastest)],
@@ -285,9 +292,12 @@ pub(crate) fn choices_for_runtime(language: &str) -> Vec<ModelChoice> {
             (CohereTranscribe2, MostAccurate),
         ],
         "tr" | "ms" | "fil" | "fa" | "mk" => &[(WhisperLargeV3Turbo, Recommended)],
-        // FLEURS Hebrew test: 18.45% WER against stock Whisper's 29.69%.
+        // This fork's Hebrew model, the one its iPhone app runs. ivrit.ai's
+        // Whisper stays offered: FLEURS Hebrew test, 18.45% WER against stock
+        // Whisper's 29.69%.
         "he" => &[
-            (IvritWhisperLargeV3Turbo, Recommended),
+            (ParakeetHebrew, Recommended),
+            (IvritWhisperLargeV3Turbo, MostAccurate),
             (WhisperLargeV3Turbo, Vocabulary),
         ],
         // FLEURS Russian test: 5.37% WER against Parakeet v3's 6.52%, and
@@ -1165,9 +1175,9 @@ mod tests {
     }
 
     #[test]
-    fn hebrew_recommends_the_ivrit_fine_tune_with_its_hint() {
-        use Recommendation::{Recommended, Vocabulary};
-        use TranscriptionModelId::{IvritWhisperLargeV3Turbo, WhisperLargeV3Turbo};
+    fn hebrew_recommends_its_parakeet_then_the_ivrit_fine_tune_with_its_hint() {
+        use Recommendation::{MostAccurate, Recommended, Vocabulary};
+        use TranscriptionModelId::{IvritWhisperLargeV3Turbo, ParakeetHebrew, WhisperLargeV3Turbo};
         let hebrew: Vec<_> = choices_for_runtime("he")
             .into_iter()
             .map(|choice| (choice.model.id, choice.recommendation))
@@ -1175,7 +1185,8 @@ mod tests {
         assert_eq!(
             hebrew,
             [
-                (IvritWhisperLargeV3Turbo, Recommended),
+                (ParakeetHebrew, Recommended),
+                (IvritWhisperLargeV3Turbo, MostAccurate),
                 (WhisperLargeV3Turbo, Vocabulary)
             ]
         );
@@ -1529,6 +1540,8 @@ mod tests {
                 TranscriptionModelId::CohereTranscribe2Nano,
                 "cohere_transcribe_2_nano",
             ),
+            (TranscriptionModelId::CohereMetalNano, "cohere_metal_nano"),
+            (TranscriptionModelId::ParakeetHebrew, "parakeet_hebrew"),
             (
                 TranscriptionModelId::UnderdogBark3Pro,
                 "underdog_bark_3_pro",
@@ -1964,6 +1977,7 @@ mod tests {
                 ParakeetV3,
                 Orukeet,
                 FluidSpeechPro,
+                ParakeetHebrew,
                 UnderdogBark3Pro,
                 UnderdogBark3Clean,
                 ParakeetUltra,

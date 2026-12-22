@@ -812,8 +812,8 @@ impl ChunkModel {
 #[cfg(target_os = "macos")]
 fn engine_model(model: &mut crate::transcription::engine::Model) -> Option<&mut Transcriber> {
     match model.active() {
-        Some(transcriber @ Transcriber::Gguf(_)) => Some(transcriber),
-        _ => None,
+        Some(Transcriber::AppleSpeech(_)) | None => None,
+        shared => shared,
     }
 }
 

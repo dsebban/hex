@@ -70,6 +70,7 @@ fn main() {
     assert!(output.status.success(), "xcode-select -p failed");
     let developer_dir = String::from_utf8(output.stdout).expect("Xcode path must be UTF-8");
     compile_swift_bridge("apple_speech", "HEXAppleSpeechBridge", &[], None);
+    compile_cohere_metal();
     compile_swift_bridge("screenshot_ocr", "HEXScreenshotOCRBridge", &[], None);
     println!("cargo:rustc-link-lib=framework=Vision");
     println!("cargo:rustc-link-lib=framework=AVFAudio");
@@ -443,6 +444,58 @@ fn compile_permission_guide() {
         .file("native/permission_guide.m")
         .flag("-fobjc-arc")
         .compile("hex_permission_guide");
+}
+
+/// Compiles cohere-metal's Swift sources with Hex's bridge to them into one
+/// optimized object. Its kernels are compiled at run time, so it needs no
+/// Metal toolchain here.
+fn compile_cohere_metal() {
+    let manifest_dir = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    let object = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("cohere_metal.o");
+    let vendored = manifest_dir.join("vendor/cohere-metal/Sources/CohereMetal");
+    let bridge = manifest_dir.join("src/cohere_metal.swift");
+    println!("cargo:rerun-if-changed={}", vendored.display());
+    println!("cargo:rerun-if-changed={}", bridge.display());
+    let mut sources: Vec<PathBuf> = std::fs::read_dir(&vendored)
+        .expect("vendor/cohere-metal is missing")
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "swift")
+        })
+        .collect();
+    sources.sort();
+    let target = match std::env::var("TARGET").as_deref() {
+        Ok("x86_64-apple-darwin") => "x86_64-apple-macosx15.0",
+        _ => "arm64-apple-macosx15.0",
+    };
+    let status = Command::new("xcrun")
+        .args([
+            "--sdk",
+            "macosx",
+            "swiftc",
+            "-O",
+            "-whole-module-optimization",
+        ])
+        .args([
+            "-parse-as-library",
+            "-swift-version",
+            "5",
+            "-suppress-warnings",
+        ])
+        .args(["-emit-object", "-module-name", "HEXCohereMetal"])
+        .args(["-target", target])
+        .args(&sources)
+        .arg(&bridge)
+        .arg("-o")
+        .arg(&object)
+        .status()
+        .expect("xcrun swiftc is required to compile cohere-metal");
+    assert!(status.success(), "cohere-metal compilation failed");
+    println!("cargo:rustc-link-arg={}", object.display());
+    for framework in ["Metal", "Accelerate", "IOKit", "CoreML"] {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
 }
 
 fn compile_swift_bridge(

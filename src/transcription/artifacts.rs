@@ -173,6 +173,32 @@ pub(super) const COHERE_2_NANO_ARTIFACT: GgufArtifact = GgufArtifact {
     architecture: "cohere_v2",
     variant: Cow::Borrowed("cohere-transcribe-2.0-nano"),
 };
+// Cohere Transcribe 2.0 Nano for cohere-metal (`crate::cohere_metal`), not a
+// GGUF: CohereLabs/cohere-transcribe-2.0-nano at d99838e exported by its
+// tools/export.py at 6a63cfa with an 8-bit encoder and a 4-bit decoder. The
+// repository and revision are this fork's GitHub release and its tag.
+pub(super) const COHERE_METAL_NANO_ARTIFACT: GgufArtifact = GgufArtifact {
+    filename: Cow::Borrowed("cohere-transcribe-2.0-nano-metal-q8q4.bin"),
+    stored_as: None,
+    revision: "cohere-metal-nano-q8q4-1",
+    repository: "dsebban/hex",
+    bytes: 484_884_480,
+    sha256: Cow::Borrowed("611d35c61de34ddea2b4671a5b60ee4dd01d93dd563df1a953e6f509bd55629e"),
+    architecture: super::definitions::COHERE_METAL,
+    variant: Cow::Borrowed("cohere-transcribe-2.0-nano"),
+};
+// thewh1teagle's Hebrew fine-tune of Parakeet TDT 0.6B v3 (CC-BY-4.0), its
+// author's own Q8_0 file: the same weights the iPhone app runs in Core ML.
+pub(super) const PARAKEET_HEBREW_ARTIFACT: GgufArtifact = GgufArtifact {
+    filename: Cow::Borrowed("parakeet-tdt-0.6b-v3-he.q8_0.gguf"),
+    stored_as: None,
+    revision: "003720491ed0d2699a4c9e204b9ca19d6f1fe8a1",
+    repository: "thewh1teagle/parakeet-tdt-0.6b-v3-he",
+    bytes: 716_488_864,
+    sha256: Cow::Borrowed("0fdb179382f73b11d65fe69c21b70468d1b4f0f83c2656385ceeb9fa3d518231"),
+    architecture: "parakeet",
+    variant: Cow::Borrowed("tdt-0.6b-v3-he"),
+};
 // Conway Research's Parakeet TDT v3 fine-tunes (CC-BY-4.0), converted to
 // Q8_0 with transcribe.cpp's Parakeet converter; each repository holds the
 // recipe.
