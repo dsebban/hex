@@ -1,16 +1,16 @@
-//! Labs › New settings layout: Agents as a setup you finish. Three steps
+//! Labs › New settings window: Agents as a setup you finish. Three steps
 //! (install the hex command and skill, open an agent, ask it something)
 //! tick themselves off; the first copied prompt finishes it, and the group
 //! folds to the ready status and a prompt to copy, picked from pills.
 use rune::{El, Tx, col, el, row, text};
 
 use super::*;
-use crate::rune_ui::controls::{CardRow, section};
-use crate::rune_ui::lists::{STEP_BADGE, lead_mark, step_badge};
+use crate::rune_ui::controls::{ButtonKind, CardRow, METRICS, icon_row, note, section};
+use crate::rune_ui::lists::{STEP_BADGE, lead_mark, row_button, step_badge};
 
 /// Whether the setup is finished: everything installed and a prompt copied.
 pub(in crate::rune_ui) fn tutorial_done(ui: &Ui) -> bool {
-    ui.settings.labs.settings_rows_agents_done && ui.agent_card.next_step().is_none()
+    ui.settings.labs.new_settings_window_agents_done && ui.agent_card.next_step().is_none()
 }
 
 /// The group's first row, where settings search lands.
@@ -171,15 +171,8 @@ fn done_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
     } else {
         tr_fill("Ready in {}", &ready.join(", "))
     };
-    // The check is a status, not a row icon: it shows whichever icons the
-    // lab draws.
-    let status = Paint {
-        icons: true,
-        icon_rows: None,
-        ..p
-    };
     let ready_row = icon_row(
-        status,
+        p,
         "agent-ready",
         &rune_theme_opencode::icons::CHECK,
         &title,
@@ -263,7 +256,7 @@ fn done_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
         .key("agent-prompts")
         .px(METRICS.row_px)
         .pt(12.0)
-        .pb(14.0)
+        .pb(12.0)
         .gap(10.0)
         .child(bubble)
         .child(runs)
@@ -323,7 +316,7 @@ fn step(
     row()
         .key(key)
         .px(METRICS.row_px)
-        .py(14.0)
+        .py(12.0)
         .gap(12.0)
         .center_y()
         .label(title)
@@ -444,8 +437,8 @@ fn copy_prompt(ui: &mut Ui, tx: &mut Tx, prompt: Prompt) {
     tx.copy(prompt.text().to_owned());
     ui.agent_card.copy(Copied::Prompt(prompt), tx);
     ui.agent_card.pick = Some(prompt);
-    if !ui.settings.labs.settings_rows_agents_done {
-        ui.update(|settings| settings.labs.settings_rows_agents_done = true);
+    if !ui.settings.labs.new_settings_window_agents_done {
+        ui.update(|settings| settings.labs.new_settings_window_agents_done = true);
     }
 }
 

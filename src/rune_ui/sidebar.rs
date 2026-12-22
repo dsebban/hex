@@ -1,8 +1,6 @@
 //! The sidebar: every pane in navigation order, their items, Quit on Linux,
 //! and the footer with the version and the update check.
 
-use rune::spacer;
-
 use super::*;
 
 static SETTINGS_ICON: Icon = Icon {
@@ -59,6 +57,8 @@ pub(super) enum Pane {
     /// Dictation, output, and application basics.
     #[default]
     General,
+    /// Read-only reference for the current settings and platform.
+    Shortcuts,
     /// What Hex does to every dictation and in some apps, read-only: the
     /// person's agent edits it.
     Output,
@@ -68,10 +68,10 @@ pub(super) enum Pane {
     /// Recorded calls and their settings, or the setup screen while off.
     Meetings,
     History,
-    /// Annotate (Scrawl's captures inside Hex): past annotations (or captures
-    /// when Labs › Screenshots is on) and its settings, switched in the header.
+    /// Unified Capture: screenshots, recording, and Annotate, with its
+    /// captures list and settings switched in the header.
     #[cfg(hex_capture)]
-    Annotate,
+    Capture,
     /// The Hex Microphone's driver, tuning, and try-it demo (macOS, while
     /// its Labs toggle is on).
     VoiceFilter,
@@ -86,12 +86,13 @@ impl Pane {
     #[cfg(all(test, target_os = "linux"))]
     pub(super) const ALL: &[Pane] = &[
         Pane::General,
+        Pane::Shortcuts,
         Pane::Output,
         Pane::Modes,
         Pane::Meetings,
         Pane::History,
         #[cfg(hex_capture)]
-        Pane::Annotate,
+        Pane::Capture,
         Pane::VoiceFilter,
         Pane::HudLab,
         Pane::Activity,
@@ -100,6 +101,7 @@ impl Pane {
     pub(super) fn shown(self, ui: &Ui) -> bool {
         let caps = ui.platform.caps;
         match self {
+            Pane::Shortcuts => shortcuts::available(ui),
             Pane::HudLab | Pane::Activity => false,
             // Labs › Modes editor; scenes render the pane without the lab.
             Pane::Modes => ui.settings.labs.modes_editor,
@@ -112,20 +114,26 @@ impl Pane {
             // On from Labs (dev builds), or while its driver is installed.
             Pane::VoiceFilter => caps.fun && fun::running(ui),
             #[cfg(hex_capture)]
-            Pane::Annotate => ui.platform.scrawl.is_some(),
+            Pane::Capture => ui.platform.scrawl.is_some(),
             _ => true,
         }
+    }
+
+    pub(super) fn header_title(self, ui: &Ui) -> &'static str {
+        let _ = ui;
+        self.title()
     }
 
     pub(super) fn title(self) -> &'static str {
         match self {
             Pane::General => tr("General"),
+            Pane::Shortcuts => tr("Shortcuts"),
             Pane::Output => tr("Output"),
             Pane::Modes => tr("Modes"),
             Pane::History => tr("History"),
             Pane::Meetings => tr("Meetings"),
             #[cfg(hex_capture)]
-            Pane::Annotate => tr("Annotate"),
+            Pane::Capture => tr("Capture"),
             Pane::VoiceFilter => tr("Voice Filter"),
             Pane::HudLab => "HUD Lab",
             Pane::Activity => tr("Activity"),
@@ -138,12 +146,13 @@ impl Pane {
     pub(super) fn english(self) -> &'static str {
         match self {
             Pane::General => "General",
+            Pane::Shortcuts => "Shortcuts",
             Pane::Output => "Output",
             Pane::Modes => "Modes",
             Pane::History => "History",
             Pane::Meetings => "Meetings",
             #[cfg(hex_capture)]
-            Pane::Annotate => "Annotate",
+            Pane::Capture => "Capture",
             Pane::VoiceFilter => "Voice Filter",
             Pane::HudLab => "HUD Lab",
             Pane::Activity => "Activity",
@@ -154,12 +163,13 @@ impl Pane {
     pub(super) fn key(self) -> &'static str {
         match self {
             Pane::General => "nav-general",
+            Pane::Shortcuts => "nav-shortcuts",
             Pane::Output => "nav-output",
             Pane::Modes => "nav-modes",
             Pane::History => "nav-history",
             Pane::Meetings => "nav-meetings",
             #[cfg(hex_capture)]
-            Pane::Annotate => "nav-annotate",
+            Pane::Capture => "nav-capture",
             Pane::VoiceFilter => "nav-voice-filter",
             Pane::HudLab => "nav-hud-lab",
             Pane::Activity => "nav-activity",
@@ -170,12 +180,13 @@ impl Pane {
     pub(super) fn icon(self) -> &'static Icon {
         match self {
             Pane::General => &SETTINGS_ICON,
+            Pane::Shortcuts => &icons::KEYBOARD,
             Pane::Output => &OUTPUT_ICON,
             Pane::Modes => &MODES_ICON,
             Pane::History => &HISTORY_ICON,
             Pane::Meetings => &MEETINGS_ICON,
             #[cfg(hex_capture)]
-            Pane::Annotate => &SCRAWL_ICON,
+            Pane::Capture => &icons::CAMERA,
             Pane::VoiceFilter => &VOICE_FILTER_ICON,
             Pane::HudLab => &HUD_LAB_ICON,
             Pane::Activity => &ACTIVITY_ICON,
@@ -199,9 +210,6 @@ pub(super) const TRAFFIC_LIGHTS: (f32, f32) = (14.0, 14.0);
 /// From the sidebar edge to a row, and again from the row to its contents.
 pub(super) const SIDEBAR_PAD: f32 = 8.0;
 
-/// The slot extends into half of each gap on either side.
-const NAV_ROW_GAP: f32 = 2.0;
-
 /// On macOS the sidebar and the pane header stand in for the title bar the
 /// window draws none of: pressing their background moves the window.
 pub(super) fn title_bar(element: El) -> El {
@@ -216,98 +224,124 @@ pub(super) fn title_bar(element: El) -> El {
 /// beside it, and the pane's actions on the right, between the edges the
 /// cards and fields under it share. The title is the pane's level 1 heading.
 pub(super) fn pane_header(p: Paint, title: &str, switch: Option<El>, actions: Vec<El>) -> El {
-    // Labs › New settings layout: the title and its controls stay where they
-    // are, and the 8 pt under them goes, so the first group starts closer.
-    let (h, top) = if p.rows_v2 {
-        (METRICS.header_h - 8.0, 8.0)
+    let (h, top) = (METRICS.header_h - 8.0, 8.0);
+    let title_el = text(title)
+        .key("pane-title")
+        .role("heading")
+        .level(1)
+        .font(tune!(p, view_font, view_type, controls::VIEW_TITLE))
+        .color(tune!(p, view_ink, heading_color, p.text()))
+        .shrink()
+        .truncate();
+    let panel_w = if p.viewport.0 > 0.0 {
+        p.viewport.0 - sidebar_width(p) - 8.0
     } else {
-        (METRICS.header_h, 0.0)
+        f32::INFINITY
     };
+    if panel_w < 540.0 && switch.is_some() && !actions.is_empty() {
+        let header_gap: f32 = tune!(p, header_gap, 16.0);
+        let leading = row()
+            .key("header-leading")
+            .gap(header_gap.min(12.0))
+            .center_y()
+            .shrink()
+            .min_w(0.0)
+            .child(title_el)
+            .children(switch);
+        let trailing = row()
+            .key("header-actions")
+            .gap(8.0)
+            .center_y()
+            .flex_wrap()
+            .children(actions);
+        return title_bar(row())
+            .key("pane-header")
+            .min_h(tune!(p, header_h, h))
+            .py(10.0)
+            .px(controls::page_edge(p))
+            .gap(8.0)
+            .flex_wrap()
+            .justify_between()
+            .center_y()
+            .child(leading)
+            .child(trailing);
+    }
     title_bar(row())
         .key("pane-header")
-        .h(h)
-        .pt(top)
+        .h(tune!(p, header_h, h))
+        .pt(tune!(p, header_top, top))
         .px(controls::page_edge(p))
         .gap(8.0)
         .center_y()
-        .child(
-            text(title)
-                .key("pane-title")
-                .role("heading")
-                .level(1)
-                .font(if p.rows_v2 {
-                    controls::VIEW_TITLE
-                } else {
-                    p.display().tracking(-0.3)
-                })
-                .color(p.text())
-                .shrink()
-                .truncate(),
-        )
-        .children(switch.map(|switch| switch.ml(8.0)))
+        .child(title_el)
+        .children(switch.map(|switch| switch.ml(tune!(p, header_gap, 16.0) - 8.0)))
         .child(el().key("header-spacer").grow(1.0))
         .children(actions)
 }
 
-/// The hairline under the pane header, full bleed across the panel, so
-/// every pane's body starts under the same rule and a split's divider runs
-/// up to meet it.
-pub(super) fn pane_header_rule(p: Paint) -> El {
-    rule(p, "header-rule")
-}
-
-fn rule(p: Paint, key: &str) -> El {
-    el().key(key)
-        .h(p.hair)
-        .fill(p.k.c.border_weak)
-        .a11y_hidden()
+/// The sidebar's width for the current viewport: full width at normal and
+/// 1.5× sizes, trimmed slightly only when zoomed ~2× in an unresized window
+/// so the main panel keeps breathing room.
+pub(super) fn sidebar_width(p: Paint) -> f32 {
+    let base = sidebar_v2::WIDTH;
+    if p.viewport.0 > 0.0 && p.viewport.0 < 520.0 {
+        base.min(176.0)
+    } else {
+        base
+    }
 }
 
 pub(super) fn sidebar(ui: &Ui, p: Paint, cx: &Cx<Ui>) -> El {
+    let labs_slot = nav_slot(
+        p,
+        "nav-labs",
+        &labs::LABS_ICON,
+        tr("Labs"),
+        ui.labs_open,
+        |ui, tx| {
+            if !ui.labs_open {
+                labs::open(ui, tx);
+            }
+        },
+    );
+    let whats_new = pane_slot(ui, p, Pane::WhatsNew);
+    let tail = [whats_new, labs_slot];
     let nav = lists::source_list(col().key("nav"))
         .children(
             labs::main_panes(ui)
                 .into_iter()
                 .map(|pane| pane_slot(ui, p, pane)),
         )
-        .child(nav_slot(
-            p,
-            "nav-labs",
-            &labs::LABS_ICON,
-            tr("Labs"),
-            ui.labs_open,
-            |ui, tx| {
-                if !ui.labs_open {
-                    labs::open(ui, tx);
-                }
-            },
-        ))
-        .child(pane_slot(ui, p, Pane::WhatsNew));
+        .children(tail);
+    let width = sidebar_width(p);
+    let edge = tune!(p, sidebar_pad, sidebar_v2::EDGE);
     title_bar(col())
         .key("sidebar")
         .role("navigation")
-        .w(METRICS.sidebar_w)
+        .w(tune!(p, sidebar_w, width))
         .h_full()
         .pt(SIDEBAR_TOP)
-        .pb(SIDEBAR_PAD)
-        .px(SIDEBAR_PAD)
+        .pb(edge)
+        .px(edge)
         .child(
             find_popover::trigger(ui, p).mb(if find_popover::sidebar::active(ui) {
                 find_popover::sidebar::RESULTS_GAP
-            } else if find_popover::sidebar::on(ui) {
-                // The field sits as close to the first item as the results
-                // do: 4 pt, with the item slot's half gap.
-                find_popover::sidebar::RESULTS_GAP - NAV_ROW_GAP / 2.0
             } else {
-                SIDEBAR_PAD
+                tune!(p, search_gap, sidebar_v2::SEARCH_GAP)
             }),
         )
         .child(if find_popover::sidebar::active(ui) {
             find_popover::sidebar::results(ui, p)
         } else {
-            nav.grow(1.0)
+            col()
+                .key("nav-scroll")
+                .grow(1.0)
+                .shrink()
+                .min_h(0.0)
+                .clip_soft(0.0)
+                .scroll(ScrollSpec::default())
+                .child(nav)
         })
-        .child(rule(p, "footer-rule").mx(-SIDEBAR_PAD).my(SIDEBAR_PAD))
         .child(footer(ui, p, cx))
 }
 
@@ -328,20 +362,11 @@ fn pane_slot(ui: &Ui, p: Paint, pane: Pane) -> El {
 fn footer(ui: &Ui, p: Paint, cx: &Cx<Ui>) -> El {
     let c = &p.k.c;
     let line = |key: &str, words: &str, color| {
-        row()
-            .key(key)
-            .h(FOOTER_LINE)
-            .px(SIDEBAR_PAD)
-            .center_y()
-            .self_start()
-            .radius(p.k.radius.sm)
-            .child(
-                text(words)
-                    .key("label")
-                    .font(p.k.ty.small)
-                    .color(color)
-                    .truncate(),
-            )
+        sidebar_update::styled_line(p, key, words, p.k.ty.small, color)
+    };
+    // Every update status reads fainter than the version, in medium weight.
+    let status_line = |words: &str| {
+        sidebar_update::styled_line(p, "update-status", words, p.k.ty.small_medium, c.text_faint)
     };
     let build = ui.build_preview.unwrap_or_else(build_kind);
     let status = ui.view.as_ref().map(|view| &view.update_status);
@@ -365,49 +390,35 @@ fn footer(ui: &Ui, p: Paint, cx: &Cx<Ui>) -> El {
         // Only a check the person asked for says how it went (#1120); the
         // hourly check alone shows nothing.
         Some(DesktopUpdateStatus::Current) if ui.update_asked => {
-            Some(line("update-status", tr("Hex is up to date"), c.text_muted))
+            Some(status_line(tr("Hex is up to date")))
         }
-        Some(DesktopUpdateStatus::Failed) if ui.update_asked => Some(line(
-            "update-status",
-            tr("Couldn't check for updates"),
-            c.text_muted,
-        )),
-        Some(DesktopUpdateStatus::Checking) if ui.update_asked => Some(line(
-            "update-status",
-            tr("Checking for updates…"),
-            p.muted(),
-        )),
+        Some(DesktopUpdateStatus::Failed) if ui.update_asked => {
+            Some(status_line(tr("Couldn't check for updates")))
+        }
+        Some(DesktopUpdateStatus::Checking) if ui.update_asked => {
+            Some(status_line(tr("Checking for updates…")))
+        }
         Some(
             DesktopUpdateStatus::Current
             | DesktopUpdateStatus::Failed
             | DesktopUpdateStatus::Checking,
         ) => None,
-        Some(DesktopUpdateStatus::Managed) => Some(line(
-            "update-status",
-            tr("Managed by your organization"),
-            p.muted(),
-        )),
-        Some(DesktopUpdateStatus::Downloading) => {
-            Some(line("update-status", tr("Downloading update"), p.muted()))
-        }
+        Some(DesktopUpdateStatus::Managed) => Some(status_line(tr("Managed by your organization"))),
+        Some(DesktopUpdateStatus::Downloading) => Some(status_line(tr("Downloading update"))),
         Some(DesktopUpdateStatus::SourceBuild) if matches!(build, BuildKind::Local { .. }) => None,
-        Some(DesktopUpdateStatus::SourceBuild) => Some(line(
-            "update-status",
-            tr("Updated from your source checkout"),
-            p.muted(),
-        )),
-        Some(DesktopUpdateStatus::PackageManager) => Some(line(
-            "update-status",
-            tr("Updated by your package manager"),
-            p.muted(),
-        )),
+        Some(DesktopUpdateStatus::SourceBuild) => {
+            Some(status_line(tr("Updated from your source checkout")))
+        }
+        Some(DesktopUpdateStatus::PackageManager) => {
+            Some(status_line(tr("Updated by your package manager")))
+        }
         Some(DesktopUpdateStatus::PackageUpdate { command }) => Some(
             text(command.clone())
                 .key("update-command")
                 .font(p.k.ty.small)
                 .color(p.muted())
                 .wrap()
-                .px(SIDEBAR_PAD)
+                .px(sidebar_v2::INSET)
                 .py(2.0),
         ),
     };
@@ -427,26 +438,15 @@ fn footer(ui: &Ui, p: Paint, cx: &Cx<Ui>) -> El {
         }
         _ => version_line(ui, p, line("version", &version_label(), p.muted())),
     };
-    // The refresh button pins to the right edge of the item column, so the
-    // version reads flush-left and the check flush-right, both on the same
-    // line as the words beside them.
+    // The refresh button sits right after the version, 8 pt from its last letter.
     let version = match check {
-        Some(check) => {
-            let pair = row()
-                .key("version-and-check")
-                .h(FOOTER_LINE)
-                .center_y()
-                .child(version)
-                .child(spacer())
-                .child(check);
-            // Quit shares this line where the window draws it, so there the
-            // pair takes the room Quit leaves rather than the whole column.
-            if host::QUIT_IN_WINDOW {
-                pair.grow(1.0)
-            } else {
-                pair.w_full()
-            }
-        }
+        Some(check) => row()
+            .key("version-and-check")
+            .h(FOOTER_LINE)
+            .center_y()
+            .self_start()
+            .child(version)
+            .child(check.ml(CHECK_PAD - sidebar_v2::INSET)),
         None => version,
     };
     let version = if host::QUIT_IN_WINDOW {
@@ -488,7 +488,7 @@ fn check_button(p: Paint, ready: bool) -> El {
     let c = &p.k.c;
     let button = row()
         .key("update-check")
-        .size(CHECK_ICON + 2.0 * SIDEBAR_PAD, FOOTER_LINE)
+        .size(CHECK_ICON + 2.0 * CHECK_PAD, FOOTER_LINE)
         .center()
         .radius(p.k.radius.sm)
         .role("button")
@@ -498,7 +498,7 @@ fn check_button(p: Paint, ready: bool) -> El {
         .child(
             icon(&super::icons::REFRESH, CHECK_ICON)
                 .key("icon")
-                .color(p.muted())
+                .color(c.icon_faint)
                 .a11y_hidden(),
         );
     if !ready {
@@ -518,29 +518,25 @@ fn check_button(p: Paint, ready: bool) -> El {
 /// The refresh glyph: small enough to sit with the version's small text.
 const CHECK_ICON: f32 = 12.0;
 
+/// Room on either side of the refresh glyph.
+const CHECK_PAD: f32 = 4.0;
+
 /// OpenCode's site: where the credit at the foot of the sidebar goes.
 const OPENCODE_URL: &str = "https://opencode.ai";
 
-/// The credit at the foot of the sidebar: faint words with OpenCode's name
-/// set in medium weight at muted contrast, wherever a translation puts it.
-/// The whole line is the link, and an organization that locks OpenCode
-/// processing off does not show it at all.
+/// The credit at the foot of the sidebar: the whole line is the link, and an
+/// organization that locks OpenCode processing off does not show it at all.
 fn built_with_opencode(p: Paint) -> Option<El> {
     if crate::policy::Policy::current().locks(crate::policy::Lock::OpenCodeProcessing) {
         return None;
     }
     let c = &p.k.c;
     let words = tr("Built with OpenCode");
-    let name = words.find("OpenCode").map(|start| {
-        rune::Span::new(start, start + "OpenCode".len())
-            .weight(p.k.ty.small_medium.weight)
-            .color(c.text_muted)
-    });
     Some(
         row()
             .key("built-with-opencode")
             .h(FOOTER_LINE)
-            .px(SIDEBAR_PAD)
+            .px(sidebar_v2::INSET)
             .center_y()
             .self_start()
             .radius(p.k.radius.sm)
@@ -562,7 +558,6 @@ fn built_with_opencode(p: Paint) -> Option<El> {
                     .key("label")
                     .font(p.k.ty.small)
                     .color(p.muted())
-                    .spans(Vec::from_iter(name))
                     .truncate(),
             ),
     )
@@ -692,50 +687,46 @@ fn nav_slot(
     press: impl Fn(&mut Ui, &mut Tx) + Copy + 'static,
 ) -> El {
     let c = &p.k.c;
+    let radius = tune!(p, nav_radius, corner, sidebar_v2::RADIUS);
+    let lead = sidebar_v2::tile(p, key, glyph).key("icon");
     let mut item = row()
         .key(key)
         .role("listitem")
         .label(title)
         // The selected pane stays the first tab stop, then Search.
         .tab_index(1)
-        .h(METRICS.nav_h)
-        .px(SIDEBAR_PAD)
-        .gap(8.0)
+        .h(tune!(p, nav_h, sidebar_v2::ITEM_H))
+        .px(tune!(p, nav_pad, sidebar_v2::INSET))
+        .gap(tune!(p, nav_gap, sidebar_v2::LABEL_GAP))
         .center_y()
-        .radius(p.k.radius.md)
+        .radius(radius)
         .press(c.pressed)
         .press_on_down()
         .on_press(press)
         .child(
             el().key("hover")
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(p.k.radius.md)
+                .radius(radius)
                 .fill(c.hover)
                 .group_opacity(0.0, 1.0)
                 .a11y_hidden(),
         )
-        .child(
-            icon(glyph, METRICS.icon)
-                .key("icon")
-                .color(if on { c.icon_accent } else { c.icon_muted })
-                .a11y_hidden(),
-        )
+        .child(lead)
         .child(
             text(title)
                 .key("label")
-                .font(p.item_title(on))
-                .color(if on { p.text() } else { p.muted() })
+                .font(p.row_title())
+                .color(p.text())
                 .shrink()
                 .truncate()
                 .a11y_hidden(),
         );
     if on {
-        item = item.fill(p.selection());
+        item = item.fill(c.pressed);
     }
     col()
         .key(format!("{key}-slot"))
         .role("none")
-        .py(NAV_ROW_GAP / 2.0)
         .hover_group()
         .press_on_down()
         .on_press(press)

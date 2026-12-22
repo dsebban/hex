@@ -188,7 +188,7 @@ define_features! {
     PickerDownloaded => labs(picker_downloaded), "picker-downloaded", Models, Everyone, EVERY, 20261102;
     SectionKeyAlone => labs(section_key_alone), "section-key", Shortcuts, Everyone, MACOS_LINUX, 20261102;
     MicrophoneKeyAlone => labs(microphone_key), "microphone-key", Shortcuts, Everyone, MACOS, 20261115;
-    KeepRecordings => labs(keep_recordings), "keep-recordings", History, Everyone, EVERY, 20261102;
+    KeepRecordings => labs(keep_recordings), "keep-recordings", History, Everyone, EVERY, 20261102, extra: ["labs.dictation_audio_max_count"];
     Appearance => labs(appearance), "appearance", Dictation, Everyone, EVERY, 20261109, extra: ["labs.appearance_theme"];
     HideMenuBarIcon => labs(hide_menu_bar_icon), "hide-menu-bar-icon", Dictation, Everyone, MACOS, 20261102;
     StartInMenuBar => labs(start_in_menu_bar), "start-in-menu-bar", Dictation, Everyone, MACOS, 20261210;
@@ -200,8 +200,40 @@ define_features! {
     AnnotatePointerScreen => labs(annotate_pointer_screen), "annotate-pointer-screen", Annotate, Everyone, LINUX, 20261120;
     Screenshots => labs(screenshots), "screenshots", Annotate, Everyone, MACOS, 20261104, extra: [
         "screenshots.hotkey",
-        "screenshots.record_hotkey",
+        "screenshots.area_hotkey",
+        "screenshots.window_hotkey",
+        "screenshots.screen_hotkey",
+        "screenshots.history_hotkey",
+        "screenshots.text_hotkey",
         "screenshots.folder",
+        "screenshots.format",
+        "screenshots.jpeg_quality",
+        "screenshots.freeze_screen",
+        "screenshots.timer_seconds",
+        "screenshots.window_wallpaper",
+        "screenshots.window_padding",
+        "screenshots.window_shadow",
+        "screenshots.copy_only",
+        "screenshots.image_1x",
+        "screenshots.history_enabled",
+        "screenshots.history_days",
+        "screenshots.cursor_info",
+        "screenshots.hide_desktop_icons",
+        "screenshots.toolbar_position",
+        "screenshots.stack_corner",
+        "screenshots.save_file",
+        "screenshots.copy_file",
+        "screenshots.quick_access",
+        "screenshots.auto_close",
+        "screenshots.confirm_delete",
+        "screenshots.destination",
+        "screenshots.show_clicks",
+        "screenshots.show_shortcuts",
+        "screenshots.record_camera",
+        "screenshots.record_camera_frame"
+    ];
+    ScreenRecording => labs(screen_recording), "screen-recording", Annotate, Everyone, EVERY, 20261215, extra: [
+        "screenshots.record_hotkey",
         "screenshots.scale_to_1x",
         "screenshots.max_resolution",
         "screenshots.frame_rate",
@@ -211,7 +243,11 @@ define_features! {
         "screenshots.export_folder",
         "screenshots.record_kind",
         "screenshots.record_microphone",
-        "screenshots.record_system_audio"
+        "screenshots.record_system_audio",
+        "screenshots.record_save_file",
+        "screenshots.record_quick_access",
+        "screenshots.record_copy_file",
+        "screenshots.record_open_editor"
     ];
     AnnotateReplay => labs(annotate_replay), "annotate-replay", Annotate, Everyone, MACOS, 20261104, extra: ["capture.replay_hotkey"];
     CapsLockDictation => labs(caps_lock_dictation), "caps-lock-dictation", Shortcuts, Everyone, MACOS, 20261107, extra: ["labs.caps_lock_light"];
@@ -281,12 +317,15 @@ define_features! {
     SpeakerDiarization => labs(speaker_diarization), "speaker-diarization", Meetings, Everyone, EVERY, 20261210;
     CompositorShortcuts => labs(compositor_shortcuts), "compositor-shortcuts", Shortcuts, Everyone, LINUX, 20261210;
     OnlyMyLanguages => labs(only_my_languages), "only-my-languages", Models, Everyone, EVERY, 20261210, extra: ["labs.auto_languages"];
-    SettingsRows => labs(settings_rows), "settings-rows", Dictation, Everyone, EVERY, 20261214, extra: ["labs.settings_rows_icons", "labs.settings_rows_agents_done"];
-    SidebarSearch => labs(sidebar_search), "sidebar-search", Dictation, Everyone, EVERY, 20261214;
     ToggleStopImmediately => labs(toggle_stop_immediately), "toggle-stop-immediately", Dictation, Everyone, MACOS, 20261214;
-    MeetingExcludeDictation => labs(meeting_exclude_dictation), "meeting-exclude-dictation", Meetings, Everyone, MACOS, 20261214;
+    MeetingExcludeDictation => labs(meeting_exclude_dictation), "meeting-exclude-dictation", Meetings, Everyone, MACOS_WINDOWS, 20261214;
+    WindowsProxySignIn => labs(windows_proxy_sign_in), "windows-proxy-sign-in", Models, Everyone, WINDOWS, 20261217;
     Translate => labs(translate), "translate", Output, Dev, MACOS, 20261214, extra: ["translate_hotkey", "translate_target", "translate_speak"];
     SpeechifyDictation => labs(speechify_dictation), "speechify-dictation", Models, Everyone, MACOS, 20261216;
+    LocalOcr => labs(local_ocr), "local-ocr", Dictation, Everyone, EVERY, 20261218;
+    MeetingPause => labs(meeting_pause), "meeting-pause", Meetings, Everyone, MACOS, 20261218;
+    MeetingImportCli => labs(meeting_import_cli), "meeting-import-cli", Meetings, Everyone, MACOS, 20261218;
+    KeyboardShortcuts => labs(keyboard_shortcuts), "keyboard-shortcuts", Shortcuts, Dev, EVERY, 20261218;
 }
 
 impl Feature {
@@ -298,6 +337,18 @@ impl Feature {
     /// The group Labs lists it under. Every feature picks one.
     pub const fn group(self) -> Group {
         self.descriptor().group
+    }
+
+    /// Dev groups the screenshot controls without rewriting stable preferences.
+    pub(crate) fn card_owner(self) -> Self {
+        match self {
+            Self::UnifiedCapture | Self::ScreenshotAutoClose
+                if crate::dev_build::is_dev_build() =>
+            {
+                Self::Screenshots
+            }
+            _ => self,
+        }
     }
 
     /// The day it joined Labs, as `yyyymmdd`. Labs marks the newest as New.
@@ -356,6 +407,7 @@ impl Feature {
                     false
                 }
             }
+            Self::ScreenRecording => cfg!(hex_capture),
             _ => self.oses().contains(&Os::CURRENT),
         }
     }
@@ -386,7 +438,7 @@ impl Feature {
                 // it falls back as a fresh load would.
                 settings.normalize_double_tap_settings();
             }
-            Self::Screenshots =>
+            Self::ScreenRecording =>
             {
                 #[cfg(hex_capture)]
                 if self.on(settings) {
