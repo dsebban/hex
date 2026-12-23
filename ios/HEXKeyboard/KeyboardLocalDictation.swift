@@ -1286,6 +1286,7 @@ final class KeyboardLocalDictation {
         engine: String?, audio: URL?, seconds: Double, started: Date, detail: String? = nil
     ) {
         let fallback = KeyboardCohereNano.shared.lastFallback
+        let details = [detail, fallback, KeyboardCohereNano.shared.lastChoice].compactMap { $0 }
         let byHebrewModel = engine == KeyboardCohereNano.engineName
         let entry = DictationHistoryEntry(
             source: "keyboard",
@@ -1295,7 +1296,7 @@ final class KeyboardLocalDictation {
             outcome: outcome,
             text: text,
             raw: raw,
-            detail: detail ?? fallback.map { "Hebrew model skipped: \($0)" },
+            detail: details.isEmpty ? nil : details.joined(separator: "; "),
             audioSeconds: seconds,
             transcribeMS: Int((Date().timeIntervalSince(started) * 1000).rounded())
         )

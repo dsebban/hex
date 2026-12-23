@@ -5,10 +5,8 @@ import Foundation
 /// Parakeet can't tell on its own: it wrote 55 of 150 English FLEURS clips in Hebrew letters.
 ///
 /// The model is Whisper tiny's language step (MIT) with only its Hebrew and English outputs
-/// (`scripts/export-spoken-language.py`): 10 s of 16 kHz audio in, one score out, positive for
-/// Hebrew. Its scores lean towards English, so the line sits below zero: at -6 it sorted all 300
-/// FLEURS clips and 47 of 48 short phrases. Under a few seconds the two overlap, and there the
-/// language of the dictation just before decides.
+/// (`scripts/export-spoken-language.py`): 10 s of 16 kHz audio in, one score out, higher for
+/// Hebrew. It hears the accent as much as the words, so `BilingualDictation` decides with it.
 nonisolated enum SpokenLanguage: String, Sendable {
     case hebrew = "he"
     case english = "en"
@@ -18,27 +16,23 @@ nonisolated enum SpokenLanguage: String, Sendable {
 
     static let modelName = "SpokenLanguage"
     static let window = 160_000
-    static let line: Float = -6
-    /// Below `shortAudio`, a score inside this is a toss-up.
-    static let unsure: ClosedRange<Float> = -9.7 ... -4.4
-    static let shortAudio: Double = 3
-    static let remembersFor: TimeInterval = 10 * 60
 
-    static func decide(score: Float, seconds: Double, previous: SpokenLanguage?) -> SpokenLanguage {
-        if seconds < shortAudio, unsure.contains(score), let previous { return previous }
-        return score > line ? .hebrew : .english
+    struct Heard: Sendable, Equatable {
+        var score: Float
+        /// How long the speech is, without the quiet around it.
+        var seconds: Double
     }
 
-    /// The language of `samples` (16 kHz mono), or nil when the detector can't run.
-    static func detect(_ samples: [Float]) -> SpokenLanguage? {
+    /// How Hebrew `samples` (16 kHz mono) sound, or nil when the detector can't run.
+    static func hear(_ samples: [Float]) -> Heard? {
         let speech = speech(in: samples)
         guard !speech.isEmpty, let score = try? SpokenLanguageModel.shared.score(Array(speech)) else { return nil }
-        return decide(score: score, seconds: Double(speech.count) / 16_000, previous: previous())
+        return Heard(score: score, seconds: Double(speech.count) / 16_000)
     }
 
-    static func detect(_ url: URL) async -> SpokenLanguage? {
+    static func hear(_ url: URL) async -> Heard? {
         await Task.detached(priority: .userInitiated) {
-            (try? CohereNanoFrontend.loadAudio16kMono(from: url)).flatMap { detect($0) }
+            (try? CohereNanoFrontend.loadAudio16kMono(from: url)).flatMap { hear($0) }
         }.value
     }
 
@@ -59,6 +53,7 @@ nonisolated enum SpokenLanguage: String, Sendable {
 
     // MARK: - The dictation just before
 
+    static let remembersFor: TimeInterval = 10 * 60
     private static let lastKey = "spokenLanguage.last"
     private static let lastAtKey = "spokenLanguage.lastAt"
 

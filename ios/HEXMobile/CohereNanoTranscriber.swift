@@ -128,41 +128,38 @@ actor CohereNanoTranscriber: LocalTranscribing {
         }
         lastTranscriptLanguage = nil
         lastEngineName = nil
-        let spoken = await SpokenLanguage.detect(audioURL)
-        if spoken == .english, let english = await transcribeEnglish(audioURL) {
-            return english
+        lastReport = nil
+        var failure: Error?
+        let outcome = await BilingualDictation.write(
+            heard: await SpokenLanguage.hear(audioURL),
+            previous: SpokenLanguage.previous()
+        ) {
+            do {
+                let (text, report) = try await Task.detached(priority: .userInitiated) {
+                    try await runtime.transcribeReporting(audioURL: audioURL)
+                }.value
+                lastReport = report.summary
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.isEmpty ? nil : .init(text: trimmed, confidence: report.confidence)
+            } catch {
+                failure = error
+                return nil
+            }
+        } english: { leansEnglish in
+            await EnglishNano.app.transcribe(audioURL, audioSeconds: 0, patience: leansEnglish ? 30 : 2)
         }
-        let (text, report) = try await Task.detached(priority: .userInitiated) {
-            try await runtime.transcribeReporting(audioURL: audioURL)
-        }.value
-        lastReport = report.summary
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            throw TranscriberError.emptyTranscript
+        lastReport = [outcome.note, lastReport].compactMap { $0 }.joined(separator: "; ")
+        var text = outcome.text
+        if outcome.language == .english {
+            lastEngineName = EnglishNano.engineName
+            if text == nil, #available(iOS 26.0, *) {
+                lastEngineName = "Apple Speech (English)"
+                text = await AppleEnglish.shared.transcribe(audioURL)
+            }
         }
-        // Hebrew speech never came out in Latin letters (0 of 150 clips): these words are English.
-        if spoken != .english, TranscriptScript.language(of: trimmed) != SpokenLanguage.hebrew.locale,
-           let english = await transcribeEnglish(audioURL) {
-            return english
-        }
-        // The pipeline after it follows the text's letters.
-        lastTranscriptLanguage = TranscriptScript.language(of: trimmed)
-        SpokenLanguage.remember(lastTranscriptLanguage == SpokenLanguage.hebrew.locale ? .hebrew : .english)
-        return trimmed
-    }
-
-    /// English on Cohere Nano, else on Apple Speech; nil when neither can.
-    private func transcribeEnglish(_ audioURL: URL) async -> String? {
-        var text = await EnglishNano.app.transcribe(audioURL, audioSeconds: 0, patience: 30)
-        var engine = EnglishNano.engineName
-        if text == nil, #available(iOS 26.0, *) {
-            engine = "Apple Speech (English)"
-            text = await AppleEnglish.shared.transcribe(audioURL)
-        }
-        guard let text else { return nil }
-        lastEngineName = engine
-        lastTranscriptLanguage = SpokenLanguage.english.locale
-        SpokenLanguage.remember(.english)
+        guard let text else { throw failure ?? TranscriberError.emptyTranscript }
+        lastTranscriptLanguage = outcome.language.locale
+        SpokenLanguage.remember(outcome.language)
         return text
     }
 }

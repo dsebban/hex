@@ -828,7 +828,7 @@ final class DictationController {
                 await self.recordHistory(
                     outcome: formatted.isEmpty ? .empty : .text, text: formatted,
                     raw: rawText == formatted ? nil : rawText, language: transcriptLanguage,
-                    detail: formatted.isEmpty ? "formatting left nothing" : nil,
+                    detail: formatted.isEmpty ? "formatting left nothing" : await activeTranscriber.lastReport,
                     transcriber: activeTranscriber, audio: captureURL, seconds: finalDuration,
                     started: transcribeStarted, keyboard: keyboardJobID != nil
                 )

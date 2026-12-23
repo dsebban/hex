@@ -106,9 +106,9 @@ actor EnglishNano {
 
     /// The recording's English words, or nil when another engine has to write them. Waits up to
     /// `patience` seconds for a load under way (the first one compiles the model).
-    func transcribe(_ url: URL, audioSeconds: Double, patience: TimeInterval) async -> String? {
+    func transcribe(_ url: URL, audioSeconds: Double, patience: TimeInterval) async -> BilingualDictation.Reading? {
         lastFallback = nil
-        func fallback(_ reason: String) -> String? {
+        func fallback(_ reason: String) -> BilingualDictation.Reading? {
             lastFallback = reason
             return nil
         }
@@ -123,10 +123,13 @@ actor EnglishNano {
         runs.begin()
         defer { runs.end(loaded: true) }
         do {
-            let text = try await Task.detached(priority: .userInitiated) {
+            let transcript = try await Task.detached(priority: .userInitiated) {
                 try runtime.transcribe(audioURL: url)
-            }.value.trimmingCharacters(in: .whitespacesAndNewlines)
-            return text.isEmpty ? fallback("heard nothing") : text
+            }.value
+            let text = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty
+                ? fallback("heard nothing")
+                : BilingualDictation.Reading(text: text, confidence: transcript.confidence)
         } catch {
             return fallback("failed: \(error)")
         }

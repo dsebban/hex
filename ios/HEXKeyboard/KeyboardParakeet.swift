@@ -596,8 +596,9 @@ enum KeyboardTranscription {
     static func transcribe(_ url: URL, hints: [String], audioSeconds: Double) async throws -> (String, SpeechLanguage, String) {
         var spoken: SpokenLanguage?
         if CohereNanoSettings().isEnabled {
-            spoken = await SpokenLanguage.detect(url)
-            if let heard = await KeyboardCohereNano.shared.transcribe(url, spoken: spoken, audioSeconds: audioSeconds) {
+            let (transcript, language) = await KeyboardCohereNano.shared.transcribe(url, audioSeconds: audioSeconds)
+            spoken = language
+            if let heard = transcript {
                 noteLanguage(heard.language)
                 return (heard.text, heard.language, heard.engine)
             }

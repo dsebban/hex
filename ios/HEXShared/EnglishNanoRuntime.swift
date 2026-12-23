@@ -34,6 +34,12 @@ nonisolated enum EnglishNanoError: Error, LocalizedError, Equatable {
 ///
 /// Callers must serialize `transcribe` calls on a single instance.
 nonisolated final class EnglishNanoRuntime: @unchecked Sendable {
+    struct Transcript: Sendable {
+        var text = ""
+        /// The geometric mean of the tokens' probabilities, 0 to 1.
+        var confidence: Float = 0
+    }
+
     static let tMel = 3504
     static let tEnc = 438
     static let melBins = 128
@@ -100,7 +106,7 @@ nonisolated final class EnglishNanoRuntime: @unchecked Sendable {
     func transcribe(
         audioURL: URL,
         languageTokenID: Int32 = EnglishNanoStore.englishTokenID
-    ) throws -> String {
+    ) throws -> Transcript {
         let samples = try CohereNanoFrontend.loadAudio16kMono(from: audioURL)
         return try transcribe(samples: samples, languageTokenID: languageTokenID)
     }
@@ -108,17 +114,21 @@ nonisolated final class EnglishNanoRuntime: @unchecked Sendable {
     func transcribe(
         samples: [Float],
         languageTokenID: Int32 = EnglishNanoStore.englishTokenID
-    ) throws -> String {
-        guard !CohereNanoFrontend.isSilent(samples[...]) else { return "" }
+    ) throws -> Transcript {
+        guard !CohereNanoFrontend.isSilent(samples[...]) else { return Transcript() }
         let chunks = EnglishNanoFrontend.splitChunks(samples)
         var parts: [String] = []
         parts.reserveCapacity(chunks.count)
+        var logProbability: Float = 0
+        var tokens = 0
         for chunk in chunks {
             try Task.checkCancellation()
             guard !CohereNanoFrontend.isSilent(chunk) else { continue }
-            let text = try autoreleasepool {
+            let (text, chunkLogProbability, chunkTokens) = try autoreleasepool {
                 try transcribeChunk(chunk, languageTokenID: languageTokenID)
             }
+            logProbability += chunkLogProbability
+            tokens += chunkTokens
             // A pair of quotes the model wrapped a whole chunk in goes before the chunks are
             // joined, so each one is still read as the raw model text (#3716).
             let unwrapped = CohereNanoFrontend.unwrapped(text)
@@ -126,15 +136,18 @@ nonisolated final class EnglishNanoRuntime: @unchecked Sendable {
                 parts.append(unwrapped)
             }
         }
-        return EnglishNanoFrontend.joinTranscripts(parts)
+        return Transcript(
+            text: EnglishNanoFrontend.joinTranscripts(parts),
+            confidence: tokens > 0 ? exp(logProbability / Float(tokens)) : 0
+        )
     }
 
-    private func transcribeChunk(_ samples: ArraySlice<Float>, languageTokenID: Int32) throws -> String {
+    private func transcribeChunk(_ samples: ArraySlice<Float>, languageTokenID: Int32) throws -> (String, Float, Int) {
         let (melF32, validMel) = EnglishNanoFrontend.extractMel(
             samples: samples,
             melFiltersTransposed: melFiltersTransposed
         )
-        guard validMel > 0 else { return "" }
+        guard validMel > 0 else { return ("", 0, 0) }
 
         let melArr = try MLMultiArray(shape: [1, NSNumber(value: Self.tMel), NSNumber(value: Self.melBins)], dataType: .float16)
         let m1Arr = try MLMultiArray(shape: [1, 1, NSNumber(value: Self.tMel / 2), 1], dataType: .float16)
@@ -255,11 +268,11 @@ nonisolated final class EnglishNanoRuntime: @unchecked Sendable {
         for (step, tokenID) in prompt.enumerated() {
             lastLogits = try runStep(tokenID: Int(tokenID), step: step)
         }
-        guard let initialLogits = lastLogits else { return "" }
+        guard let initialLogits = lastLogits else { return ("", 0, 0) }
 
         var generated: [Int] = []
         generated.reserveCapacity(64)
-        var nextToken = try Self.argmaxFinite(initialLogits)
+        var (nextToken, logProbability) = try Self.argmaxFinite(initialLogits)
         var step = prompt.count
         var prevToken = -1
         var repeatCount = 0
@@ -275,10 +288,12 @@ nonisolated final class EnglishNanoRuntime: @unchecked Sendable {
             generated.append(nextToken)
             guard step < Self.maxDecodeTokens else { break }
             let logits = try runStep(tokenID: nextToken, step: step)
-            nextToken = try Self.argmaxFinite(logits)
+            let next = try Self.argmaxFinite(logits)
+            nextToken = next.token
+            logProbability += next.logProbability
             step += 1
         }
-        return tokenizer.decode(generated)
+        return (tokenizer.decode(generated), logProbability, generated.count + 1)
     }
 
     /// Reads one 1,024-byte row from the mmap'd `int8` table and dequantizes it with its `fp16` scale.
@@ -362,38 +377,29 @@ nonisolated final class EnglishNanoRuntime: @unchecked Sendable {
         }
     }
 
-    private static func argmaxFinite(_ logits: MLMultiArray) throws -> Int {
+    /// The likeliest token and its log-probability.
+    private static func argmaxFinite(_ logits: MLMultiArray) throws -> (token: Int, logProbability: Float) {
         let n = logits.count
         guard n > 0 else { throw EnglishNanoError.nonFiniteLogits }
+        let stride = logits.strides.last?.intValue ?? 1
+        let values: [Float]
+        switch logits.dataType {
+        case .float16:
+            let ptr = logits.dataPointer.assumingMemoryBound(to: Float16.self)
+            values = (0..<n).map { Float(ptr[$0 * stride]) }
+        case .float32:
+            let ptr = logits.dataPointer.assumingMemoryBound(to: Float.self)
+            values = (0..<n).map { ptr[$0 * stride] }
+        default:
+            throw EnglishNanoError.invalidModelShape
+        }
         var bestIdx = 0
-        var bestVal = -Float.infinity
-        if logits.dataType == .float16 {
-            let ptr = logits.dataPointer.bindMemory(to: Float16.self, capacity: n)
-            let stride = logits.strides.last?.intValue ?? 1
-            for i in 0..<n {
-                let v = Float(ptr[i * stride])
-                guard v.isFinite else { throw EnglishNanoError.nonFiniteLogits }
-                if v > bestVal {
-                    bestVal = v
-                    bestIdx = i
-                }
-            }
-            return bestIdx
+        for i in 0..<n {
+            guard values[i].isFinite else { throw EnglishNanoError.nonFiniteLogits }
+            if values[i] > values[bestIdx] { bestIdx = i }
         }
-        if logits.dataType == .float32 {
-            let ptr = logits.dataPointer.bindMemory(to: Float.self, capacity: n)
-            let stride = logits.strides.last?.intValue ?? 1
-            for i in 0..<n {
-                let v = ptr[i * stride]
-                guard v.isFinite else { throw EnglishNanoError.nonFiniteLogits }
-                if v > bestVal {
-                    bestVal = v
-                    bestIdx = i
-                }
-            }
-            return bestIdx
-        }
-        throw EnglishNanoError.invalidModelShape
+        let best = values[bestIdx]
+        return (bestIdx, -log(values.reduce(Float(0)) { $0 + exp($1 - best) }))
     }
 
     private static func mapFile(_ url: URL, expectedBytes: Int) throws -> Data {

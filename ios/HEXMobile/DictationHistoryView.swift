@@ -109,7 +109,7 @@ struct DictationHistoryView: View {
             var detail: String
             do {
                 text = try await transcriber.transcribe(url)
-                detail = "transcribed again"
+                detail = "transcribed again" + (await transcriber.lastReport.map { " (\($0))" } ?? "")
             } catch {
                 let report = await transcriber.lastReport
                 detail = "again: \(EmptyCapture.endsQuietly(error) ? "heard no words" : "\(error)")"

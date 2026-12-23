@@ -211,6 +211,8 @@ final class KeyboardCohereNano {
 
     /// Why the last dictation went to another engine, for History; nil when this model dictated.
     private(set) var lastFallback: String?
+    /// The numbers behind the last dictation's language, for History.
+    private(set) var lastChoice: String?
 
     /// The English half, with the keyboard's memory rules.
     nonisolated static let english = EnglishNano(
@@ -228,39 +230,47 @@ final class KeyboardCohereNano {
         }
     )
 
-    /// English on Cohere Nano, everything else on Hebrew Parakeet. Nil leaves it to Apple Speech,
-    /// in the language `spoken` heard.
-    func transcribe(_ url: URL, spoken: SpokenLanguage?, audioSeconds: Double) async -> KeyboardParakeet.Transcript? {
-        if spoken == .english {
-            return await transcribeEnglish(url, audioSeconds: audioSeconds)
+    /// English on Cohere Nano, Hebrew on Hebrew Parakeet (`BilingualDictation`). No transcript
+    /// leaves it to Apple Speech, in the language that was heard.
+    func transcribe(_ url: URL, audioSeconds: Double) async -> (KeyboardParakeet.Transcript?, SpokenLanguage?) {
+        lastFallback = nil
+        lastChoice = nil
+        let heard = await SpokenLanguage.hear(url)
+        var hebrewFallback: String?
+        var englishFallback: String?
+        let outcome = await BilingualDictation.write(heard: heard, previous: SpokenLanguage.previous()) {
+            let reading = await transcribeHebrew(url, audioSeconds: audioSeconds)
+            hebrewFallback = lastFallback
+            return reading
+        } english: { leansEnglish in
+            let started = Date()
+            let reading = await Self.english.transcribe(
+                url, audioSeconds: audioSeconds, patience: leansEnglish ? Self.dictationLoadWait : 2
+            )
+            englishFallback = await Self.english.lastFallback
+            KeyboardProbeLog.shared.write(String(
+                format: "english-nano: %@ in %.2f s audio=%.1f s ",
+                englishFallback ?? "dictated", Date().timeIntervalSince(started), audioSeconds
+            ) + "\(KeyboardParakeet.memory())")
+            return reading
         }
-        guard let transcript = await transcribe(url, audioSeconds: audioSeconds) else { return nil }
-        // Hebrew speech never came out in Latin letters (0 of 150 clips): these words are English.
-        guard TranscriptScript.language(of: transcript.text) == SpokenLanguage.hebrew.locale else {
-            return await transcribeEnglish(url, audioSeconds: audioSeconds) ?? transcript
-        }
-        SpokenLanguage.remember(.hebrew)
-        return transcript
-    }
-
-    private func transcribeEnglish(_ url: URL, audioSeconds: Double) async -> KeyboardParakeet.Transcript? {
-        SpokenLanguage.remember(.english)
-        let started = Date()
-        let text = await Self.english.transcribe(url, audioSeconds: audioSeconds, patience: Self.dictationLoadWait)
-        lastFallback = await Self.english.lastFallback.map { "English model: \($0)" }
-        KeyboardProbeLog.shared.write(String(
-            format: "english-nano: %@ in %.2f s audio=%.1f s ",
-            lastFallback ?? "dictated", Date().timeIntervalSince(started), audioSeconds
-        ) + "\(KeyboardParakeet.memory())")
-        guard let text else { return nil }
-        return KeyboardParakeet.Transcript(
+        let missing = [
+            hebrewFallback.map { "Hebrew model skipped: \($0)" },
+            englishFallback.map { "English model skipped: \($0)" },
+        ].compactMap { $0 }
+        lastFallback = missing.isEmpty ? nil : missing.joined(separator: "; ")
+        lastChoice = outcome.note
+        KeyboardProbeLog.shared.write("spoken language: \(outcome.language.rawValue) (\(outcome.note))")
+        guard let text = outcome.text else { return (nil, heard == nil ? nil : outcome.language) }
+        SpokenLanguage.remember(outcome.language)
+        return (KeyboardParakeet.Transcript(
             text: text,
-            language: SpeechLanguage(locale: Locale(identifier: SpokenLanguage.english.locale), module: .speech),
-            engine: "\(EnglishNano.engineName) (keyboard)"
-        )
+            language: SpeechLanguage(locale: Locale(identifier: outcome.language.locale), module: .speech),
+            engine: outcome.language == .english ? "\(EnglishNano.engineName) (keyboard)" : Self.engineName
+        ), outcome.language)
     }
 
-    private func transcribe(_ url: URL, audioSeconds: Double) async -> KeyboardParakeet.Transcript? {
+    private func transcribeHebrew(_ url: URL, audioSeconds: Double) async -> BilingualDictation.Reading? {
         lastFallback = nil
         guard let choice = Self.choice() else {
             lastFallback = "Hebrew model not ready in the keyboard"
@@ -279,7 +289,7 @@ final class KeyboardCohereNano {
             ))
         }
         let before = KeyboardParakeet.memory()
-        func fallback(_ reason: String) -> KeyboardParakeet.Transcript? {
+        func fallback(_ reason: String) -> BilingualDictation.Reading? {
             lastFallback = reason
             KeyboardProbeLog.shared.write(
                 "cohere-nano: dictation fallback (\(reason)) audio=\(String(format: "%.1f", audioSeconds)) s \(before)"
@@ -336,15 +346,7 @@ final class KeyboardCohereNano {
                 audioSeconds,
                 KeyboardParakeet.mb(after.neural)
             ))
-            return KeyboardParakeet.Transcript(
-                text: trimmed,
-                // The model detects the language: the keyboard's steps follow the text's letters.
-                language: SpeechLanguage(
-                    locale: Locale(identifier: TranscriptScript.language(of: trimmed) ?? choice.language),
-                    module: .speech
-                ),
-                engine: Self.engineName
-            )
+            return BilingualDictation.Reading(text: trimmed, confidence: report.confidence)
         } catch {
             _ = sampler.stop()
             return fallback("failed: \(error)")
