@@ -34,23 +34,31 @@ nonisolated enum CohereNanoModelStore {
     static let legacyFolderPrefix = "cohere-nano-"
 
     /// Private Hugging Face repo whose `production/` folder holds the model the app runs.
-    static let updateRepo = "danielsiv/hex-parakeet-he-coreml"
+    static let updateRepo = "danielsiv/hex-parakeet-he-ft-coreml"
     /// A new key: releases saved under the Cohere model's key are for another architecture.
     static let activeReleaseKey = "hexHebrew.activeRelease.parakeet"
 
     /// The model built into this app.
     static let bundledRelease = Release(
-        tag: "ios-parakeet-he-1",
+        tag: "ios-parakeet-he-ft-1",
         asset: "ParakeetTDT-he-int8.zip",
-        bytes: 569_646_541,
-        sha256: "fb67092ffa2c68d22ee30399af964ae8ddeefa56b3d71188fd2fe4d2e164cad0"
+        bytes: 569_639_968,
+        sha256: "78eaafc6b8ae85b5ce30d1a8e772355153f2af58afd52f95764e821b7a3759a3"
     )
 
     /// The installed model to run: the last one `CohereNanoUpdater` installed from `production/`,
     /// or the built-in one. Shared through the App Group so the keyboard loads the same model.
     static var release: Release {
-        guard let data = KeyboardBridge.sharedDefaults?.data(forKey: activeReleaseKey),
+        release(in: KeyboardBridge.sharedDefaults)
+    }
+
+    static func release(in defaults: UserDefaults?) -> Release {
+        guard let data = defaults?.data(forKey: activeReleaseKey),
               let active = try? JSONDecoder().decode(Release.self, from: data) else {
+            return bundledRelease
+        }
+        // Upgrade an explicitly saved copy of the previous built-in model too.
+        if active.sha256 == "fb67092ffa2c68d22ee30399af964ae8ddeefa56b3d71188fd2fe4d2e164cad0" {
             return bundledRelease
         }
         return active

@@ -19,3 +19,24 @@ final class CohereNanoTranscriptTests: XCTestCase {
         XCTAssertEqual(CohereNanoFrontend.unwrapped("Jutro idę do sklepu."), "Jutro idę do sklepu.")
     }
 }
+
+final class HebrewModelReleaseTests: XCTestCase {
+    func testBundledModelReplacesSavedOriginalButPreservesOtherReleases() throws {
+        let suite = "HebrewModelReleaseTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let bundled = CohereNanoModelStore.bundledRelease
+        XCTAssertEqual(CohereNanoModelStore.release(in: defaults), bundled)
+
+        let original = CohereNanoModelStore.Release(
+            tag: "ios-parakeet-he-1", asset: "ParakeetTDT-he-int8.zip", bytes: 569_646_541,
+            sha256: "fb67092ffa2c68d22ee30399af964ae8ddeefa56b3d71188fd2fe4d2e164cad0"
+        )
+        defaults.set(try JSONEncoder().encode(original), forKey: CohereNanoModelStore.activeReleaseKey)
+        XCTAssertEqual(CohereNanoModelStore.release(in: defaults), bundled)
+
+        let later = CohereNanoModelStore.Release(tag: "later", asset: "later.zip", bytes: 1, sha256: "later")
+        defaults.set(try JSONEncoder().encode(later), forKey: CohereNanoModelStore.activeReleaseKey)
+        XCTAssertEqual(CohereNanoModelStore.release(in: defaults), later)
+    }
+}
